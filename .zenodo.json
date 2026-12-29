@@ -1,0 +1,34 @@
+{
+  "title": "Deterministic Near-Linear-Round Exact Weighted All-Pairs Shortest Paths in CONGEST",
+  "upload_type": "publication",
+  "publication_type": "preprint",
+  "publication_date": "2026-12-29",
+  "version": "1.0.0",
+  "creators": [
+    {
+      "name": "Peng, Qian",
+      "orcid": "0009-0009-2486-2485"
+    },
+    {
+      "name": "Wu, Peiwei",
+      "orcid": "0009-0008-3096-1669"
+    }
+  ],
+  "description": "We give a deterministic algorithm for exact weighted all-pairs shortest paths in \\(O(n\\log^{10}(2n))\\) rounds of synchronous CONGEST on a connected bidirectional communication graph. Arc directions constrain only the distance problem. Integer weights satisfy \\(|w|\\le W\\le n^b\\) for a fixed \\(b\\), and the input is promised to have no negative cycle. Each vertex can obtain distances in both directions and routing tables of next hops and predecessors. Finite distance calculations use integers of magnitude \\(O(n^3 W_+)\\), where \\(W_+=\\max\\{1,W\\}\\). Local computation may take superpolynomial time. At each recursive merge we select actual arcs preserving shortest paths that cross between children. For every cut separating a vertex from the coordinator, that vertex reports at most 18 times the cut size in distinct arcs. We turn these simultaneous bounds into a delivery schedule on the physical links. The coordinator can then compute a short deterministic plan for the selected graph and distribute it to the vertices.",
+  "language": "eng",
+  "keywords": [
+    "CONGEST",
+    "distributed algorithms",
+    "all-pairs shortest paths",
+    "derandomization",
+    "cut sparsification"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/zxcipo753/deterministic-near-linear-exact-weighted-apsp-congest",
+      "relation": "isSupplementedBy",
+      "scheme": "url",
+      "resource_type": "software"
+    }
+  ]
+}
