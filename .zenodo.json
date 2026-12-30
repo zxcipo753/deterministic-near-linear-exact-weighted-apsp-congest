@@ -3,7 +3,7 @@
   "upload_type": "publication",
   "publication_type": "preprint",
   "publication_date": "2026-12-29",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -14,7 +14,7 @@
       "orcid": "0009-0008-3096-1669"
     }
   ],
-  "description": "We give a deterministic algorithm for exact weighted all-pairs shortest paths in O(n log^10(2n)) rounds of synchronous CONGEST on a connected bidirectional communication graph. Arc directions constrain only the distance problem. Integer weights satisfy |w| ≤ W ≤ n^b for a fixed b, and the input is promised to have no negative cycle. Each vertex can obtain distances in both directions and routing tables of next hops and predecessors. Finite distance calculations use integers of magnitude O(n^3 W_+), where W_+ = max{1,W}. Local computation may take superpolynomial time. At each recursive merge we select actual arcs preserving shortest paths that cross between children. For every cut separating a vertex from the coordinator, that vertex reports at most 18 times the cut size in distinct arcs. We turn these simultaneous bounds into a delivery schedule on the physical links. The coordinator can then compute a short deterministic plan for the selected graph and distribute it to the vertices.\n\nStage 1 of the Lean 4 formalization proves Lemma 5 under the section hypotheses and covers parts of Theorem 1 and Lemmas 1–4 and 6, with thirteen groups of obligations still open.",
+  "description": "A uniform deterministic algorithm computes exact weighted all-pairs shortest paths in O(n log^3(2n)) rounds of synchronous bidirectional CONGEST, with polynomial local bit complexity. The physical graph is simple and connected. Input arcs may be directed and have integer weights of magnitude at most n^b for fixed b, with no negative cycle. Every vertex obtains both distance tables, next hops and predecessors. At a recursive merge, each vertex reports at most (2 + ε) times the size of each cut separating it from the coordinator in distinct arcs, for any fixed ε > 0. Integer flows deliver the records over physical links. A deterministic choice of start times handles walks with repeated links and a coordinator plans the adaptive broadcasts on the selected graph.",
   "language": "eng",
   "keywords": [
     "CONGEST",

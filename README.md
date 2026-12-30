@@ -2,70 +2,38 @@
 
 Qian Peng and Peiwei Wu
 
-Preprint · December 29, 2026 · v1.0.1
+Preprint · December 29, 2026
 
 Corresponding author [Qian Peng](mailto:qianpeng@student.unimelb.edu.au)
 
-[Concept DOI 10.5281/zenodo.25755707](https://doi.org/10.5281/zenodo.25755707) · [Original v1.0.0 record 10.5281/zenodo.25755708](https://doi.org/10.5281/zenodo.25755708)
+[Manuscript source](main.tex) · [Finite checks](verify.py) · [Citation metadata](CITATION.cff)
 
-[Read the paper](main.pdf) · [LaTeX source](main.tex) · [Finite checks](verify.py) · [Citation metadata](CITATION.cff)
+[Zenodo collection](https://doi.org/10.5281/zenodo.25755707) · [Earlier manuscript and partial formalization](https://doi.org/10.5281/zenodo.25764971). The linked record contains the earlier $O(n\log^{10}(2n))$ result. The stronger bound below is proved in the source in this directory.
 
 ## Result
 
-Theorem 1 gives a deterministic algorithm for exact weighted all-pairs shortest paths in $O(n\log^{10}(2n))$ synchronous CONGEST rounds. The physical graph is connected and bidirectional. Arc directions constrain only the paths being measured. Integer weights satisfy $|w|\le W\le n^b$ for fixed $b$, and the input is promised to have no negative cycle. Each vertex can learn distances in both directions, including infinity, and obtain next-hop and predecessor tables. Local computation may take superpolynomial time.
+Theorem 1 gives a uniform deterministic algorithm for exact weighted all-pairs shortest paths in $O(n\log^3(2n))$ rounds with polynomial local bit complexity and no advice. The synchronous physical network is simple and connected. In each round a vertex can send a different word to each neighbor, with one word of $\Theta(\log(2n))$ bits available in each direction. Each physical link supports one or both input arcs. The integer weights satisfy $|w|\le W\le n^b$ for fixed $b$. The input has no negative cycle.
 
-At each merge, a coordinator learns a subgraph that preserves shortest paths crossing between children. Lemma 5 bounds each vertex's reports simultaneously for every cut separating it from the coordinator. Lemmas 1–4 turn those bounds into a delivery schedule on physical links. Lemma 6 gives a short plan for computing the distances on the selected graph.
+Every vertex obtains the distances to and from every vertex, including unreachable pairs, and next-hop and predecessor tables. Finite distance calculations have magnitude $O(n^2\max\{1,W\})$. The algorithm can detect a negative cycle if the promise fails. For longer inputs with a public bound of $B_w$ bits per weight, serialization costs a factor $O(1+\lceil B_w/\log_2(2n)\rceil)$. The theorem concerns rounds. The exchange of distance tables can use a cubic number of messages.
 
-## Lean 4 formalization
+At a merge, Lemma 5 bounds the number of distinct arcs reported by each vertex by $8/3$ times the size of any physical cut separating it from the coordinator, using the cut approximation proved in Lemma 4. Choosing the compression accuracy for any fixed $\varepsilon>0$ brings the factor down to $2+\varepsilon$. A four-vertex path forces a factor of at least two for this reporting rule. Lemmas 1–4 implement collection by integer flows and scheduled walks, including repeated uses of a link. Lemma 6 lets the coordinator describe the landmark sets, filters and delays without broadcasting a distance matrix.
 
-Stage 1 proves Lemma 5 under the cut approximation and branch witness hypotheses of Section 6. Theorem 1 and Lemmas 1–4 and 6 are partially formalized. The 120 theorem declarations include intermediate results. The bundle's `SCOPE.md` and `verification.json` describe thirteen open groups of obligations, including distributed execution and the message and round bounds.
+## Reproducing the finite checks
 
-Place `APSP-lean4-stage1-v101.tar.gz` next to `main.tex`. Check the archive digest against this copy of the README before extracting into a new directory. Use Python 3.12 or later and XZ Utils for these commands.
+The checker uses only the Python standard library. In this directory run
 
-```sh
-printf '%s  %s\n' de5d5e5598d9a0bd52e148b2bfe06e8ba5e035d8e300c8fe147d385b4f8c0692 APSP-lean4-stage1-v101.tar.gz | shasum -a 256 -c - &&
-mkdir stage1 &&
-python3 -m tarfile --filter data -e APSP-lean4-stage1-v101.tar.gz stage1 &&
-(cd stage1 && python3 -I -B -W error check_bundle.py --tex ../main.tex)
-```
+~~~sh
+python3 -B -W error verify.py
+~~~
 
-The check accepts the original and revised sources and compares all seven numbered statements. It verifies the stored evidence. Instructions for reproducing the kernel runs are in the bundle README.
+It checks recursive distance merges against Floyd–Warshall for all connected labelled simple physical graphs on two through five vertices with three prescribed input patterns per graph. It also exercises larger graphs, signed paths, zero-weight ties and unreachable pairs. A separate three-vertex enumeration compares negative-cycle detection, decoding and routing with simple cycles and paths for all connected inputs with each arc absent or of weight $-1$, $0$ or $1$.
 
-## Reproduction
+The checker finds small balanced cut witnesses and hitting sets by exhaustive search. It uses smaller filter thresholds to exercise repeated sends. It tests both floor rounding and lifting in integer units on centrally generated summary trees. It compares the interval selection rule with direct overlap tests, tests moment and error calculations for affine maps over an eight-element field and follows one triangle through the rational barrier construction by exact two-dimensional matrix arithmetic.
 
-Use Python 3.8 or later. The checker needs only the standard library. Run the following in the directory containing the paper.
+These are finite tests of mathematical steps. They do not simulate all distributed messages, establish the asymptotic bounds or measure implementation speed. The source uses standard LaTeX packages and an inline bibliography. The [checksums](SHA256SUMS.txt) cover the source, checker and accompanying metadata in this directory.
 
-```sh
-python3 -I -B -W error verify.py
-shasum -a 256 -c SHA256SUMS.txt
-```
+## Scope of the archived Lean 4 companion
 
-The checksum list covers the supplied PDF, its source, the checker, this README and the citation file. Check the original files before rebuilding. To repeat the timestamped build, run `SOURCE_DATE_EPOCH=1798502400 tectonic -X compile main.tex` with the same Tectonic installation and TeX resources.
+The [archived Stage 1 bundle](https://doi.org/10.5281/zenodo.25764971) is tied to the two earlier manuscript sources identified by its own hashes. It establishes the earlier bound of 18 times the cut size for the reporting rule under the section hypotheses. It includes results on signed distances, the merge identity and several other subproblems. Distributed execution and resource accounting are among its open obligations.
 
-## What the checker exercises
-
-The checker enumerates all connected labelled simple physical graphs on two through five vertices. It uses three prescribed weight and arc patterns on each graph and nine additional inputs on six through eight vertices. The separate signed suite contains seven mutually reachable instances and two orientations of a path with unreachable pairs. On each three-vertex physical path the two arcs point either both into or both out of the middle vertex. One arc has weight $-1$. The expected distances follow directly because no two arcs compose.
-
-| Observed event | Count |
-| --- | ---: |
-| Connected labelled physical graphs on 2–5 vertices | 771 |
-| Nonnegative inputs, including the larger examples | 2,322 |
-| Signed inputs, including two with unreachable pairs | 9 |
-| Recursive merges compared with Floyd–Warshall | 5,293 |
-| Reporter and cut checks | 77,869 |
-| Detailed landmark and filter computations | 103 |
-| Filter states checked | 7,412 |
-| Flow tests | 93 |
-| Packets traced to their sinks | 627 |
-| Blocks shortened by dyadic deletions | 17 |
-| Coefficient vectors in the prime-field example | 2,401 |
-
-The detailed computations run on a subfamily. The other merges use all-source Bellman–Ford on the selected graph. The checker enumerates cuts to test small summaries and searches for balanced branches with minimum-cut witnesses. It follows flows and trails centrally. Separate examples exercise the span bound and conditional counts over a field of order seven.
-
-The paper uses the Batson–Spielman–Srivastava theorem for sparsification and gives analytic arguments for the schedules, binary seed choices and round bound. The finite checks exercise selected instances and omit the full communication protocol.
-
-## Citation
-
-Qian Peng and Peiwei Wu. *Deterministic Near-Linear-Round Exact Weighted All-Pairs Shortest Paths in CONGEST*. Preprint, December 29, 2026.
-
-[Repository](https://github.com/zxcipo753/deterministic-near-linear-exact-weighted-apsp-congest)
+The archive does not certify the present source. In particular the sharper report and arithmetic bounds, the scheduling and compression constructions, polynomial local bit complexity and the round bound in Theorem 1 are proved analytically here. For the historical evidence use the matching manuscript and instructions in the archived record.

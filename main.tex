@@ -9,7 +9,6 @@
 \newtheorem{theorem}{Theorem}
 \newtheorem{lemma}{Lemma}
 \newcommand{\Ot}{\widetilde O}
-\newcommand{\divg}{\operatorname{div}}
 \newcommand{\doi}[1]{\mbox{\href{https://doi.org/#1}{\nolinkurl{doi:#1}}}}
 \setlength{\emergencystretch}{1em}
 \setlength{\parindent}{1.4em}
@@ -24,52 +23,60 @@ All-Pairs Shortest Paths in CONGEST}
 \begin{document}
 \maketitle
 \begin{abstract}
-We give a deterministic algorithm for exact weighted all-pairs shortest
-paths in $O(n\log^{10}(2n))$ rounds of synchronous CONGEST on a connected
-bidirectional communication graph. Arc directions constrain only the
-distance problem. Integer weights satisfy $|w|\le W\le n^b$ for a fixed
-$b$, and the input is promised to have no negative cycle. Each vertex
-can obtain distances in both directions and routing tables of next hops
-and predecessors. Finite distance calculations use integers of magnitude
-$O(n^3 W_+)$, where $W_+=\max\{1,W\}$. Local computation may take
-superpolynomial time. At each recursive merge we select actual arcs
-preserving shortest paths that cross between children. For every cut
-separating a vertex from the coordinator, that vertex reports at most
-18 times the cut size in distinct arcs. We turn these simultaneous
-bounds into a delivery schedule on the physical links. The coordinator
-can then compute a short deterministic plan for the selected graph and
-distribute it to the vertices.
+We give a uniform deterministic algorithm for exact weighted all-pairs
+shortest paths in $O(n\log^3(2n))$ rounds of synchronous CONGEST,
+with polynomial local bit complexity and no advice. The communication
+graph is simple, connected and bidirectional. Input arcs may be directed,
+with integer weights $|w|\le n^b$ for fixed $b$ and no negative cycle.
+Each vertex obtains both distance tables, next hops and predecessors.
+On the common nonnegative integer domain this improves the
+deterministic $\Ot(n^{4/3})$ bound of Agarwal and Ramachandran to
+within logarithmic factors of the linear lower bound.
+
+The algorithm recursively selects a subgraph on which one processor
+can plan the adaptive broadcasts of Bernstein and Nanongkai.
+For every cut separating a vertex from that processor, the vertex
+reports at most $2+\varepsilon$ times the cut size in distinct arcs
+for any fixed $\varepsilon>0$. We show how
+to collect the reports using integer flows on the original links.
+For the resulting walks, each sender needs only its own reservations
+as input. The senders choose common delays by tree sums, even when
+a walk uses the same link repeatedly.
 \end{abstract}
 
 \section{Introduction}
 
-How can a network compute a separate exact distance from every source
-without relying on random delays? We give a deterministic algorithm
-for weighted all-pairs shortest paths (APSP) that learns enough of the
-input at each recursive merge to schedule the required transmissions.
+The main difficulty in running a shortest-path search from every
+vertex is that the searches compete for the same links. Random delays
+can spread out their transmissions. How much of the graph must the
+processors learn to schedule the searches deterministically?
+We show that it suffices to collect a carefully chosen subgraph at
+each step of a balanced recursion.
 
 \begin{theorem}\label{thm:main}
 Let the physical communication graph be connected and simple, with
-$n$ vertices, distinct $O(g)$-bit identifiers and bidirectional
-synchronous CONGEST links carrying $O(g)$ bits per direction per round,
-where $g=\lceil\log_2(2n)\rceil$. Each link supports one or both input
-arcs. Arc directions restrict only the distance problem. For any fixed
-$b\ge 0$, let the arc weights be integers with $|w|\le W\le n^b$, under
-the promise that there is no negative cycle.
+$n$ vertices and distinct $O(g)$-bit identifiers, where
+$g=\lceil\log_2(2n)\rceil$. In each synchronous round a processor
+can send a separate word of $\lceil cg\rceil$ bits to each neighbor,
+in both directions simultaneously, for fixed $c>0$.
+Each link supports one or both input arcs,
+with one integer weight per arc. Arc directions restrict only paths
+in the input graph. For any fixed $b\ge 0$, suppose
+$|w|\le W\le n^b$ and there is no negative cycle.
 
-In $O(ng^{10})$ deterministic rounds each vertex $v$ can learn
+In $O(ng^3)$ deterministic rounds each vertex $v$ can learn
 $d(s,v)$ and $d(v,s)$ for all $s$, including infinity for unreachable
-pairs. Routing output consists of a next-hop table, a predecessor
-table, or both, within the same bound. Finite distance calculations,
-including signed reweighting and hop-count encoding, have magnitude
-$O(n^3W_+)$ for $W_+=\max\{1,W\}$. Local storage is unrestricted and
-finite local computation may take superpolynomial time.
+pairs, together with predecessor and next-hop tables. The algorithm
+is uniform, uses no advice and takes polynomially many local bit
+operations per vertex. Finite distance calculations have magnitude
+$O(n^2 W_+)$, where $W_+=\max\{1,W\}$.
 \end{theorem}
 
-The theorem includes symmetric undirected weights, zero weights and
-asymmetric reachability. It gives a round bound for all diameters.
-We make no claim of a linear deadline, a bound of $\Ot(n^2)$ on total
-messages or an implementation with one-way communication. Throughout,
+The theorem includes zero weights, asymmetric reachability and
+undirected inputs represented by opposite arcs of equal weight.
+It holds for all diameters. The algorithm can also report a negative
+cycle's existence if the promise fails. Section~\ref{sec:assembly}
+gives the dependence on longer binary inputs. Throughout,
 $\Ot(\cdot)$ suppresses powers of $\log(2n)$ only.
 
 \paragraph{The scheduling obstacle.}
@@ -90,29 +97,65 @@ the round budget.
 
 \subsection{Related work}
 
-For unweighted networks, linear-round algorithms follow from the work
-of Holzer and Wattenhofer~\cite{HW} and Lenzen and Peleg~\cite{LP}.
-For exact weighted APSP, Censor-Hillel, Khoury, and Paz
-\cite[Theorem~9]{CKP} proved an $\Omega(n)$ lower bound.
-Bernstein and Nanongkai (STOC 2019, SICOMP 2023)~\cite{BN} obtained
-$\Ot(n)$ rounds with high probability. Our construction uses their
-landmarks and filtered broadcasts. We give the deterministic choices
-and the scheduling argument for the particular information available
-at a merge.
+Linear-round algorithms are known for unweighted undirected
+networks~\cite{HW,LP} and for weighted directed acyclic
+graphs~\cite[Theorem~2]{PR}. Censor-Hillel, Khoury, and
+Paz~\cite[Theorem~9]{CKP} proved an $\Omega(n)$ lower bound even
+for undirected polynomially bounded positive integer weights.
+A bridge already explains this bound. Attach a leaf to the center
+of a star. The leaf must distinguish $n^{n-2}$ assignments of weights
+in $\{1,\ldots,n\}$ to the other spokes, using the messages received
+on its only link.
 
-Agarwal and Ramachandran (SPAA 2020)~\cite{AR} gave a deterministic
-$\Ot(n^{4/3})$-round algorithm for directed or undirected graphs with
-nonnegative weights. The number of sources matters here. Agarwal
-\cite[Theorem~6.5]{A} obtained a deterministic $\Ot(n)$ bound for
-at most $\sqrt n$ sources. Grouping all sources into batches of that
-size can require $\Theta(\sqrt n)$ batches. Ghaffari and Trygub
-(PODC 2024)~\cite{GT} gave a low-congestion deterministic algorithm
-for distances from the closest source in a set $S$. This quantity is
-$\min_{s\in S}d(s,v)$, which for $S=V$ and nonnegative weights is
-simply zero at every vertex. Their all-sources application uses random
-delays to schedule separate jobs. They explicitly raise the question
-of deterministic near-linear-round APSP. Theorem~\ref{thm:main}
-addresses this question for the bidirectional model above.
+Huang, Nanongkai, and Saranurak~\cite{HNS} obtained a Las Vegas
+$\Ot(n^{5/4})$ round bound for nonnegative integer weights,
+including directed inputs. Bernstein and Nanongkai~\cite{BN}
+obtained $\Ot(n)$ rounds with high probability. Their construction
+also handles directed inputs and discusses negative weights.
+We use their landmark recurrence and filtered broadcasts. Our
+contribution here concerns how to make and communicate the choices
+deterministically.
+
+For nonnegative integer weights, the pipelined algorithm of
+Agarwal and Ramachandran~\cite[Theorem~I.1(ii)]{Pipe} takes
+$2n\sqrt{\Delta}+2n$ rounds for distances up to $\Delta$. This
+is linear for bounded $\Delta$, but a polynomial bound on individual
+weights still permits large distances. Their later
+work~\cite[Theorem~1.1]{AR} gives a deterministic
+$\Ot(n^{4/3})$ algorithm for directed or undirected nonnegative
+inputs. Comparisons of round exponents are on instances where
+distances fit in a constant number of words. We allow two-way
+communication even across a link representing just one arc, as
+in~\cite{AR}. The one-way setting also studied in~\cite{BN} would
+preclude several of our control messages.
+
+Agarwal~\cite[Theorem~6.5]{A} gives a deterministic $\Ot(n)$ bound for
+at most $\sqrt n$ sources. Covering all sources in such batches
+takes $\Theta(\sqrt n)$ batches even at maximum batch size.
+Ghaffari and Trygub~\cite{GT} give a deterministic low-congestion
+algorithm for the distance to the closest source in an undirected
+network. With every vertex a source this distance is zero everywhere.
+Their APSP application schedules separate searches with random
+delays. Theorem~\ref{thm:main} answers the question they raise
+about deterministic near-linear-round APSP in this setting.
+The strictly linear deadline asked about in~\cite[Section~5]{CKP}
+remains outside our bound.
+
+For scheduling general distributed jobs, Ghaffari~\cite[Theorem~1.1]{Sched}
+gives a shared-randomness schedule of length
+$O(C+D\log n)$ with high probability, where $C$ bounds link
+congestion and $D$ bounds the isolated durations. Our deterministic
+schedule in Lemma~\ref{lem:fixed} uses extra information. Each
+sender knows its own transmission positions. We handle adaptive
+broadcasts separately by simulation on the selected subgraph.
+
+Bui, Butelle, and Lavault~\cite[Lemma~3.1]{BBL} state a linear-time
+bound for an undirected routing-table protocol with bounded
+asynchronous delays. Their phase argument invokes convergence of
+distance-vector relaxation in $n$ phases, whereas an active phase
+advertises a single pending destination. The usual hop induction
+requires access to every preceding entry. We do not use that
+transfer of the phase bound.
 
 The message objective leads to a different comparison. Dufoulon, Pai,
 Pandurangan, Pemmaraju, and Robinson (PODC 2025)~\cite{DPPPR}
@@ -153,39 +196,46 @@ to and from the bridge endpoints matter inside the cliques. Their
 shortest-path trees have linear size. The cliques can compute their
 internal distances recursively.
 
-For a general part $P$ of the network we split a cut-equivalent tree
-at a centroid $r$. This makes each child at most half as large. The
-tree represents an approximation to the physical cuts, independently
-of the arc lengths. Let $J$ contain all crossing arcs and the selected
-arcs inside the children. Write $\delta_P(S)$ for the physical edges
-between $S$ and $P\setminus S$. Lemma~\ref{lem:reports} shows that for
-every $S\subseteq P$ avoiding $r$, \emph{each} vertex of $S$ has at
-most $18|\delta_P(S)|$ records to send. The total demand across the
-cut is therefore at most $18n|\delta_P(S)|$.
-This estimate applies even if $S$ cuts through many children.
+For a general connected part $P$ of size $p$, we compute a sparse
+summary $H$ of the undirected physical cuts. A centroid $r$ of a
+Gomory--Hu tree of $H$ splits $P$ into branches of size at most
+$p/2$ and the singleton $\{r\}$. Let $C$ be a branch. For every
+$S$ avoiding $r$, the cut of $C\cup S$ still separates the two
+witnesses for the minimum cut of $C$. Submodularity then gives
+\[
+ c_H(C\cap S)\le c_H(S).
+\]
+Inside $C$ we need only the paths to and from its boundary vertices.
+When many such paths from one vertex leave $C\cap S$ by the same
+edge, a common tie rule lets us charge just one first hop to that
+edge. This is the reason for sending arcs instead of distance vectors.
+For the summary we construct, Lemma~\ref{lem:reports} bounds the
+reports of each vertex in $S$ by $(8/3)c_H(S)$ and hence by
+$8/3$ times the physical cut size.
 
-We first construct the communication tools that turn this inequality
-into a schedule. Section~\ref{sec:fixed} schedules passes with known
-positions. Section~\ref{sec:trails} converts flows to short, locally
-labelled trails, and Section~\ref{sec:summary} constructs cut summaries
-that allow one to recover such flows. Section~\ref{sec:select} proves
-the estimate and collects $J$. In Section~\ref{sec:plan}, $r$ uses
-its knowledge of $J$ to simulate adaptive jobs locally and announce a
-short plan. Vertices run these jobs on the selected arcs. Combining
-the resulting distances with the recursive tables also handles paths
-that leave a child and return. Section~\ref{sec:assembly} assembles
-the algorithm and accounts for the rounds.
+We turn the resulting cut inequalities into actual packet deliveries.
+Section~\ref{sec:fixed} chooses delays for jobs whose transmissions
+are known in advance. A binary tree of sample lists keeps this
+computation polynomial. Section~\ref{sec:trails} uses these schedules
+to shorten walks, and Section~\ref{sec:summary} constructs the
+summaries and lifts integer flows through them. Section~\ref{sec:select}
+proves the report bound and collects the selected graph $J$ at $r$.
+Only then does $r$ simulate the adaptive jobs of Section~\ref{sec:plan}.
+The processors receive a short plan and compute their own distances.
+Section~\ref{sec:assembly} combines these with the child tables.
 
 \section{Communication and distance conventions}\label{sec:setup}
 
-We use the original $n$ and $g$ at every depth. The case $n=1$ is
-local. Identifiers order all choices, including enumeration of finite
-sets and ties between feasible flows. The algorithm needs no advice
-about the input or shared random bits. If only the tail knows an arc
-weight, one exchange informs the other endpoint.
+The case $n=1$ is local. Initially a vertex knows its ID, its
+neighbors and incident input data. If only a tail knows the arc
+weight, it informs the other endpoint after the size computation.
+ID order fixes ties
+throughout. Every computation described below can be implemented
+with integers and rational arithmetic. No public random string or
+precomputed information about the network is required.
 
 \paragraph{Logical packets and virtual ticks.}
-A word has $O(g)$ bits. Each reservation on a directed physical link
+A physical word has $\lceil cg\rceil$ bits. Each reservation on a directed physical link
 carries one $O(g)$-bit logical packet, including its job identifier
 and any type or position fields. A constant tuple of words uses a
 fixed number of physical slots in a public field order, with padding
@@ -206,6 +256,7 @@ $R=1,2,4,\ldots$. Flood minima for $R$ rounds. Store the first arrival
 time of the final label and the edge of that arrival, breaking ties by
 sender ID. An origin has time zero. Exchange final labels and times,
 retaining a parent only if its label agrees and its time is one less.
+Notify the retained parents so that they know their children.
 These pointers form a forest. Starting at vertices retaining their own
 ID, propagate marks to children for $R$ rounds. After one exchange of
 marks, each marked vertex tests that every neighbor is marked with its
@@ -223,9 +274,31 @@ counts, then assign consecutive ranges by a downward pass. Word $i$
 travels toward the root from depth $d$ at time $n+i-d$. It arrives
 in time for the send at depth $d-1$, and indices are distinct on each
 link. Gathering and broadcasting the list takes $O(n+L)$ rounds.
-We use this first for the sorted ID list and global numbering. For
-lists belonging to disjoint parts the parameter $L$ always counts
-their \emph{total} length.
+We use this first to distribute the ID list and assign ranks.
+
+\paragraph{Local coordination.}
+Within a connected part $P$ of size $p$, the same constructions cost
+$O(p)$ for the tree and $O(p+L)$ for lists, using only links of $P$.
+Write $s=\lceil\log_2(2p)\rceil$. Names for internal operations use
+local ranks and a polynomial range in $p$, even though distance
+packets may use the full $O(g)$ bits. Members of $P$ know its roster
+before beginning the operation. Section~\ref{sec:assembly} explains
+how children obtain theirs.
+
+We also sum a vector of $L$ word-sized counts coordinatewise on
+this tree in $O(p+L)$ rounds when the resulting sums fit in words.
+At depth $d$ send the subtotal of coordinate $i$ at time $p+i-d$.
+Thus a polynomial set of publicly indexed choices can be searched in
+$O(p)$ rounds whenever the objective is a sum of local nonnegative
+integer costs bounded by a polynomial in $p$. Use a fixed number of
+base-$p$ digits, padding with invalid indices of known zero
+multiplicity. For each possible next digit sum the costs over all
+valid completions, and also count the completions. Choose a nonempty
+class of minimum average cost and broadcast its digit. Each decision
+uses at most $p$ coordinates, and at the end the cost is at most
+the original average. Reversing the choice gives at least the
+original average. All our local evaluations take polynomial time. We use
+this procedure only for $p\ge2$.
 
 \subsection{Positive lengths and signed decoding}\label{sec:signed}
 
@@ -243,6 +316,10 @@ deleting cycles. Thus the final potentials $\pi(v)$ obey
 The lower bound on $w'$ is the relaxation inequality. Broadcast the
 potential list in $O(n)$ rounds. For nonnegative inputs all potentials
 are zero.
+A tree test for any strict change on the last step detects a negative
+cycle. Without one, $n-1$ steps suffice. Conversely, no change gives
+feasible potentials, whose inequalities sum to nonnegativity on
+every cycle.
 
 Throughout the recursion, including in induced subgraphs, use
 \[
@@ -261,440 +338,504 @@ and preserve infinity before any division or correction. When computing
 the other direction of a table, reverse the \emph{already transformed}
 arcs with their lengths unchanged.
 
-The bounded relaxations below use fewer than $4n$ arcs. An exact
-suffix has a simple witness using at most $n-1$ arcs. Even allowing
-one more arc for an equality test, $5nU=O(n^3W_+)$ bounds the
-corresponding finite candidates. The signed potentials, original
-relaxations and decoded answers fit the same order of magnitude.
-Consequently $O((b+3)g)$ bits, with constant sign and tag fields,
-suffice for distance arithmetic. The larger counting integers used
-for scheduling are accounted for separately.
+The bounded relaxations below use fewer than $4n$ arcs and an exact
+suffix has a simple witness of at most $n-1$ arcs. Including a
+one-edge extension, any resulting finite candidate uses at most
+$5n$ arcs. For such a walk of $k$ arcs from $u$ to $v$ and original
+weight $w_0$, the encoded sum is
+\[
+ (n+1)(w_0+\pi(u)-\pi(v))+k
+ \ \le\ (n+1)(5nW+(n-1)W)+5n.
+\]
+For a reversed walk apply the same formula in the original order.
+This single endpoint correction gives the $O(n^2W_+)$ bound even
+when individual reweighted arcs are large. A directed path of $n-1$
+arcs of weight $W\ge1$ already has encoded length of order $n^2W$.
+Use bounded relaxations also for any local computation of distances.
 
 \section{Scheduling transmissions with known positions}\label{sec:fixed}
 
-A reduction along a labelled trail has a useful property. A sender
-knows \emph{when} its contribution will be requested even if the
-contribution depends on earlier packets. We exploit this property to
-choose delays without collecting the reservations at one processor.
+A packet moving along a labelled walk may use the same link several
+times. Its sender can still list the relative ticks of all these uses
+before seeing the packet. We first solve this scheduling problem.
+We will later determine positions using passes on shorter walks.
 
 \begin{lemma}[Fixed transmissions]\label{lem:fixed}
-Suppose polynomially many independent jobs have distinct names from a
-polynomial range and last at most $\Ot(n)$ virtual ticks each. A job
-reserves at most a constant number of ticks on each directed link,
-and the total number of reservations on each such link is $\Ot(n)$.
-Each sender knows the names and relative ticks of all its reservations.
-A packet may depend on earlier ticks of its job. All jobs can be run
-deterministically in $\Ot(n)$ rounds.
+In a connected part of size $p\ge2$, independent jobs with distinct
+names from a public polynomial range in $p$ last at most a public
+$T=O(p)$ virtual
+ticks. A job reserves at most one packet per directed link per tick.
+Each sender knows every reservation on its outgoing links, including
+job name and relative tick. Assume a public $O(p)$ bound on the
+total reservations per directed link. There is a deterministic
+$O(ps)$-round schedule, including its construction, with polynomial
+local scheduling overhead. Packet contents may depend on earlier
+ticks of the job.
 \end{lemma}
 
 \begin{proof}
-Put the $j$th reservation of a job on a given directed link in class
-$j$. Use the same delay for all classes of the job. Let $R$ be a
-public power of two at least $n$ that bounds the number of reservations
-per link, with $R=\Ot(n)$. Use a public duration bound $T=\Ot(n)$.
-Tree maxima suffice to determine bounds if needed. Let $N$ bound the
-number of triples consisting of a directed link, a tick in the horizon
-of $T+R$ ticks and a class. This is polynomial, so we can take
-$k=O(g)$ with $k!>N$.
-
-Embed the job names in a field $\mathbb F_{2^a}$ of polynomial size at
-least $R$ and larger than the name range. All processors use the same
-polynomial basis, found if necessary by enumerating irreducible
-polynomials. Consider the polynomial
+Take a power of two $R=O(p)$ at least $p$ and at least the load
+bound. A bin is a directed link and an absolute tick in the
+$T+R$ tick horizon. Use $N=p^2(T+R)$ as an upper bound on their
+number. Suppose first that each start is independent and uniform on
+$\{0,\ldots,R-1\}$. For one bin, a job with $m_i$ reservations on
+that link contributes a single indicator of mean at most $m_i/R$.
+Only one of its distinct ticks can land in the bin. Thus the means
+sum to at most one. Choose the least positive $k$ with $k!>4N$,
+so $k=O(s)$. For the load $Z$ of the bin,
 \[
- f(z)=\sum_{i=0}^{k-1}\alpha_i z^i.
+ \Pr[Z\ge k]\le {\mathbb E}\binom Zk
+ \le \frac{(\sum_i m_i/R)^k}{k!}<\frac{1}{4N}.
 \]
-The first $\log_2 R$ coordinate bits of $f(z)$ specify the start of
-job $z$ in $\{0,\ldots,R-1\}$. With uniform independent coefficients
-the starts are $k$-wise independent and uniform by interpolation
-and projection.
+The middle bound follows by expanding the power and keeping terms
+with distinct indices.
 
-For a fixed triple, each reservation forces at most one start, and
-distinct reservations in that class on the link have distinct job
-names. Count all $k$-subsets colliding at the triple. Their expected
-number is at most
+\paragraph{Compressing the distribution.}
+We use the recursive hashing idea of Nisan~\cite{Nisan}. The statistic
+needed at a sender is just a count capped at $k$. We construct a
+short list of joint start vectors, choosing each hash function by
+summing tests that senders can evaluate locally.
+
+Pad the public name range with idle jobs to a power of two $m$.
+Use these names as leaves of a complete binary tree. Put
 \[
- \binom{R}{k}R^{-k}\le \frac{1}{k!}.
+ \epsilon=\frac{1}{4Nm(k+1)},\qquad
+ Q>\frac{Nm(k+1)}{\epsilon^2}.
 \]
-This is zero when $k>R$. The sum of the counts over all triples
-has expectation less than one.
+Take the smallest power of two $Q$ satisfying the inequality and
+$Q\ge R$. Index each list by $\mathbb F_Q$. A common field basis
+can be found by trying monic binary polynomials of degree $\log_2 Q$
+and testing divisibility by all possible proper factors. This takes
+polynomial time in $p$. Each leaf lists the $R$ starts equally often,
+in public order. At every internal node combine the child lists
+$A,B$ into the list
+\[
+ z\longmapsto \big(A(z),B(az+b)\big),\qquad z\in\mathbb F_Q .
+\]
+We use one pair $(a,b)$ for the entire height, chosen after the
+lower lists are fixed.
 
-Fix the $ak=O(g^2)$ coefficient bits in a common order. For each
-possible next bit, each sender enumerates the completions and sums
-the counts for its own outgoing links over these completions. Tree
-sums give the root the two totals. The root broadcasts the minimizing
-bit, choosing zero on ties. The two numbers of completions agree, so
-the conditional average never increases. At the end the count is an
-integer below one and therefore zero.
+Fix a node at this height, a bin and a value $j\in\{0,\ldots,k\}$.
+Let $\mu_j$ be the probability of capped count $j$ under
+\emph{independent} uniform child indices. This is obtained by adding
+the two child counts and capping again. With $a,b$ independent
+uniform field elements, the fraction of new list entries giving $j$
+has mean $\mu_j$. Its variance is at most $1/Q$, since for different
+fixed $z$ the right indices are pairwise independent and the left
+indices are fixed. By Chebyshev's inequality the chance of error
+greater than $\epsilon$ is at most $1/(Q\epsilon^2)$. There are at
+most $Nm(k+1)$ tests at the height.
 
-A total is at most $2^{ak}NR^k$, hence has $O(g^2)$ bits. Even a
-depth-by-depth sum using $O(g)$ words per edge costs $O(ng)$ rounds
-per bit decision. After fixing the bits, reserve $k$ packet slots
-per class per virtual tick on each directed link, using the convention
-of Section~\ref{sec:setup}. This suffices since fewer than $k$ jobs
-collide in any class. The execution takes $O(k(T+R))$ rounds in
-addition to $O(ng^3)$ rounds for choosing the bits. The search uses only
-reservations and never needs the packet contents.
+Each sender can compute both child count arrays for each of its
+bins, with zero contributions for unreserved names. It evaluates
+every candidate pair by counting its failed tests. All probabilities
+here have denominator dividing $Q^2$, and comparisons use integers.
+The expected total failures are less than one. The digit procedure
+of Section~\ref{sec:setup} finds a pair with zero failures in $O(p)$
+rounds. Its broadcast lets every processor reconstruct the new list.
+No test requires another sender's reservation table.
+
+\paragraph{Accumulation of error.}
+For each bin, the $\ell_1$ error of the parent distribution relative
+to fully independent starts is at most the sum of the child errors
+plus $(k+1)\epsilon$. Indeed the distance between two product
+distributions is bounded by the sum of the marginal distances by
+inserting one mixed product. Pushing them forward by capped addition
+can only decrease this distance. The leaves are exact. Summing over
+the $m-1$ internal nodes bounds the root error by $1/(4N)$.
+The expected number of bins with count $k$ on the root list is
+therefore less than one. One more public choice of a list index,
+using the sum of senders' bad-bin counts, finds a schedule with none.
+
+There are $O(s)$ heights and only polynomially many list entries,
+maps, bins and tests at each. The schedule is public from the
+chosen maps and root index. Reserve $k$ packet slots per directed
+link per tick, with simultaneous commits as in
+Section~\ref{sec:setup}. Induction on ticks reproduces the isolated
+jobs. Construction and execution together cost $O(ps)$ rounds.
+The work bound here concerns scheduling. A job's own transitions
+must be charged separately. In our applications they consist of
+word operations, reductions, local searches over polynomially
+many positions and forwarding.
 \end{proof}
 
-\paragraph{Passes on blocks.}
-A block is an ordered trail of $O(n)$ physical edges. Each incidence
-knows the block name, length, orientation and its index. A processor
-visited several times keeps a separate state for each position. Suppose
-each physical edge is in $\Ot(n)$ blocks, once per block. A forward
-reduction of a constant tuple along each block and a reverse broadcast
-then have known reservation positions. Lemma~\ref{lem:fixed} runs all
-these passes together. Disjoint intervals of a block can do the same
-using the interval indices in the job name. Adjacent blocks meet at
-one processor, so their ends exchange local data there. Communicating
-from one end of a block to the other costs a pass. The positions
-needed for these operations are always those in the current blocks.
+\paragraph{Passes on labelled walks.}
+A block is an ordered walk of $O(p)$ edge occurrences. Both ends of
+each occurrence know the block name, length, traversal direction and
+position. A processor keeps distinct states for all its positions.
+A reduction of a constant tuple along a block takes one job, as does
+a broadcast in reverse order. Even when a link repeats, each send
+has a known position. All blocks can run such a pass together in
+$O(ps)$ rounds if each link has $O(p)$ occurrences in total.
+Edge-disjoint intervals in the position order may run separate jobs
+named by the block and interval. In every use, control messages can
+be padded by a dummy value to keep the reservations fixed.
 
 \section{From flows to packet trajectories}\label{sec:trails}
 
-Even a flow of unit edge load can produce a long trail. For odd $n$,
-remove the last edge of an Euler tour of the complete graph, direct
-the remaining edges along the tour and pair successive incidences.
-The two imbalances are $+1$ and $-1$, but following the pairing takes
-$\binom n2-1$ steps. We shorten many such trails at once. The
-construction needs position labels only on pieces of length below
-$8n$.
+A small edge load does not bound the length of a walk obtained by
+pairing incoming and outgoing edges. For odd $p$, direct an Euler
+tour of the complete graph and remove one edge. Pairing consecutive
+incidences leaves unit load and just two imbalances, yet the open
+walk has $\binom p2-1$ edges. We shorten walks without first finding
+out how long they are.
 
-\subsection{Processing pairings in parallel}
-
-\begin{lemma}[Trail processing]\label{lem:trail}
-There are $\Ot(n)$ layers, each containing a subset of physical edges
-with one occurrence per edge. In each layer, incidences at a vertex
-are paired disjointly, allowing some to remain free. The pairings are
-known locally. In $\Ot(n)$ deterministic rounds either of the following
-operations can be performed across all layers.
-\begin{enumerate}
-\item Orient the edges consistently along the trails after splitting off
-closed subtrails. If just one incidence is free at every odd-degree
-vertex and none are free elsewhere, the absolute imbalance at each
-vertex in the layer is at most one.
-\item Given directed edges with incoming incidences paired to outgoing
-ones, discard circuits and shorten open trails to $O(n)$ edges,
-preserving endpoints and directions. Each surviving incidence learns
-its trail name and position.
-\end{enumerate}
+\begin{lemma}[Shortening walks]\label{lem:trail}
+In a connected part of size $p$, let each physical link have
+$O(p)$ directed copies in total, named at both ends. At each vertex
+a partial matching pairs incoming copies to outgoing copies, known
+locally. Suppose each open walk has distinct endpoints.
+In $O(ps^3)$ deterministic rounds we can discard circuits and
+shorten every open walk to fewer than $8p$ copies, preserving its
+ends and direction. Each surviving incidence learns the name,
+length and position of its walk. Local work is polynomial.
 \end{lemma}
 
 \begin{proof}
-View edge occurrences as vertices of an auxiliary graph, with a link
-for each paired junction. Its components are paths and cycles. We
-retain the pairings on unfinished occurrences between successive
-passes. Each pass groups them into blocks, finishes components that
-fit in one block and removes many closed subtrails from the rest.
+Take the copies as vertices of an auxiliary graph, with a directed
+edge for each pairing. Indegrees and outdegrees are at most one,
+so the components are paths and cycles. A pass groups unfinished
+copies into blocks. It finishes short components and deletes a
+constant fraction of the remaining copies in closed subwalks.
+All passes use the same physical network.
 
-\paragraph{Building blocks.}
-Start each pass with single edges. Name an occurrence by its layer and
-physical edge, and a block by its least occurrence. End incidences
-remain distinct even at the same physical vertex. Use the given order
-in the directed case. Otherwise order the two end incidences by ID to
-choose a traversal direction.
+\paragraph{Forming blocks.}
+Start with one block per copy, named by its link and copy index.
+A merged block takes its least copy name. Call a block small if
+it has fewer than $4p$ copies. A candidate is a paired junction
+between distinct small blocks, named by the ordered pair of copies
+at that junction. Even two junctions between the same two blocks
+have different names. Two candidates conflict if they share a
+block. Each has at most two conflicts. Endpoints know the candidates
+at their own junctions and exchange these names over the respective
+blocks by forward and backward passes.
 
-Call a block small if its length is below $4n$. In one phase find a
-maximal matching of adjacencies joining distinct small blocks. Merge
-each matched pair along its selected adjacency. Lengths stay below
-$8n$. A self-adjacency is ignored, and two parallel adjacencies have
-distinct pairs of incidence names. At a matched junction, passes over
-the two old blocks bring their lengths, names and end labels. The
-junction sends back the new name, length, direction and index offsets,
-including any reversal, over the \emph{old} blocks. Each incidence
-switches to its new indices only after these passes finish. Thus
-forming a block never requires a reservation at an unknown position.
+We need a matching that removes a constant fraction of candidates.
+Assign three-wise independent fair bits to candidate names by
+evaluating a random quadratic over a binary extension field and
+taking one coordinate bit. Use a field of polynomial size larger
+than the name range. Interpolation proves the independence.
+Accept a candidate if its bit is one and all conflicting bits
+are zero. The expected number accepted is at least one eighth
+of the candidates. Each junction can test acceptance locally for
+each coefficient triple. Maximizing by the digit procedure gives
+at least this many acceptances in $O(p)$ rounds.
 
-To implement the matching, call each eligible adjacency a candidate
-and let two candidates conflict if they share a block. Each has at
-most two distinct conflicts. Exchange candidate names across the
-blocks. For each conflict choose a bit position where the two names
-differ. A candidate takes as color the sorted set of its at most two
-chosen positions together with its own bits there. Adjacent candidates
-with the same set differ in at least one recorded bit. Process the
-$O(g^2)$ colors in order, accepting unblocked candidates and blocking
-their conflicts by block passes. This produces a maximal matching.
+Merge each accepted pair in walk order. The junction communicates
+the new length, name and position offsets by passes on the
+\emph{old} blocks. All incidences switch to their new labels only
+after these passes. Lengths stay below $8p$. A surviving candidate
+comes from an old candidate, since a new small block has only
+small constituents. No accepted junction survives. The initial
+number of copies is $O(p^3)$, so $O(s)$ matching phases leave no
+candidate. Each phase costs $O(ps)$ rounds by Lemma~\ref{lem:fixed}.
+A tree sum can test for termination.
 
-Each accepted candidate accounts for at most three candidates,
-including itself. Every surviving adjacency between distinct small
-blocks comes from an old eligible adjacency, since a merged small
-block has only small constituents. Thus each phase removes at least
-one third of the eligible adjacencies. There are polynomially many
-initially, so $O(g)$ phases suffice.
+\paragraph{Finishing components.}
+Each end of a block knows whether it is free, and otherwise the
+name across its paired junction. Pass this information along
+the block. Two free ends certify a whole open walk, which keeps its
+labels. A junction back to the same block certifies a whole circuit,
+which is discarded. In every unfinished component each small block
+has a large neighbor, and each large block has at most two small
+neighbors. At least one third of the unfinished length therefore
+lies in large blocks.
 
-\paragraph{Detecting a finished component.}
-At each end record one bit indicating whether the end is free. If
-paired, its processor also knows the name of the block at the paired
-incidence. Exchange the two endpoint bits and the associated names
-by passes on the block. Two free ends certify an entire open trail.
-Two ends paired to one another certify an entire circuit, detected
-by the common block name at the junction. All other blocks belong
-to components with more than one block. Broadcast the decision along
-the block. For the first operation orient a finished block in its
-order. For the second, keep a finished open trail with its labels and
-discard a finished circuit.
+\paragraph{Deleting a constant fraction.}
+Consider a large block of length $L$, with vertex positions
+$0,\ldots,L$ and edges indexed by their left positions. A repeated
+vertex at $i<j$ gives a closed interval of edges $[i,j)$.
+Their union covers at least $L-p+1$ edges. Indeed, splitting the
+sequence at every uncovered edge gives strings with disjoint
+vertex sets, hence at most $p$ strings.
 
-In the unfinished components, each small block neighbors a large
-one. A large block has at most two such neighbors, each shorter than
-it. Thus at least one third of the unfinished length lies in blocks
-of length at least $4n$.
+Process repeat intervals in decreasing length classes
+$h\le j-i<2h$. All large blocks use the same powers of two from
+the largest at most $8p$ down to one, idling when $h>L$.
+Mark selected edges, keeping the original positions
+and all links available until the end of the pass. For each class,
+group starts into bins $[a,a+h)$, $a$ a multiple of $h$. Process
+the three residues of $a/h$ modulo three successively. Within one
+bin every interval lies in $[a,a+3h)$ and contains edge $a+h-1$.
+Skip bins lacking this edge. Windows of one residue are disjoint
+in edge positions.
 
-\paragraph{Finding long closed subtrails.}
-In such a block of length $L$, number the vertex positions $0,\ldots,L$.
-Each processor knows all its positions from its incidence labels.
-A repeated vertex at positions $i<j$ gives a closed subtrail $[i,j]$
-of length $j-i$. The union of these intervals covers at least
-$L-(n-1)$ edges. Indeed, cut the sequence at each uncovered edge.
-The resulting strings have disjoint vertex sets, since a repeated
-vertex in two strings would cover a cut between them. There are at
-most $n$ strings.
+Select one interval avoiding all marked edges if one exists in the
+bin, breaking ties by indices, and mark it. This takes a constant
+number of passes on the window clipped to the block. A reduction
+and broadcast give the last marked edge at or before $a+h-1$ and
+the first at or after it, with sentinels for missing edges. These
+two indices decide eligibility for every candidate in the bin.
+Each processor knows all its positions in the block, so it can
+propose a best eligible pair at its left position. A further
+reduction and broadcast identify the winner. No list of repeated
+positions has to traverse the block.
 
-Pad the position range to the next power of two and use its binary
-interval tree, of height $s=\lceil\log_2(L+1)\rceil$. Assign each
-repeat pair to the smallest dyadic interval containing both positions.
-Within each nonempty group select the pair of largest span, with
-index order resolving ties. The spans in a group all straddle the
-same middle division. Their union has length at most twice the
-largest span. Summing the selected lengths over all groups thus gives
-at least $(L-n+1)/2$. At each scale the chosen subtrails are
-edge-disjoint. The best scale removes at least
+Every repeat interval meets a selected interval of at least half
+its length. This holds also for an eligible interval passed over
+in its bin, since it shares the common edge with the winner.
+Consequently, extending each selected interval by twice its own
+length on either side covers the union of all repeat intervals.
+The selected intervals themselves are edge-disjoint, so their total
+length is at least
 \begin{equation}\label{eq:shrink}
- \frac{L-n+1}{2s}\ \ge\ \frac{3L}{8s}
+ (L-p+1)/5\ \ge\ 3L/20 .
 \end{equation}
-edges from the block.
 
-For a fixed scale a processor generates its own repeat pairs locally
-and submits just a maximizing tuple of span and indices at a real
-position of the interval. Interval maxima and broadcasts run in
-parallel. Count each winning length once, at its left position, and
-sum along the block. Block broadcasts give all incidences the best
-scale after $O(g)$ scales. Only real positions take part. Even when
-one processor sees many repeat pairs, no list of pairs is transmitted.
+\paragraph{Bypassing marked edges.}
+The two endpoint positions of a selected interval belong to one
+processor. That processor joins the entrance to the exit locally.
+Compose these bypasses with the old junctions until reaching a
+surviving incidence or a free end. Adjacent deletions, even across
+blocks, meet at the same processor. A local cycle of bypasses
+disappears. This deletes only closed subwalks, so no open walk with
+distinct endpoints vanishes. Both ends of each copy know whether
+it survives. Rebuild from single surviving copies for the next pass.
 
-\paragraph{Bypassing the chosen intervals.}
-In the first operation orient each selected closed trail in block
-order. In the second discard it. Both endpoints of a bypass are at
-one processor. Connect them locally and follow the old pairs and
-these connections until reaching a surviving incidence or a free end.
-This composes consecutive bypasses even across a block boundary.
-Pair the exposed surviving incidences or pass on the free end. A
-fully removed circuit needs no new pairing. An open trail removed in
-full has coincident ends, retained locally as a finished trail of
-length zero. Bypasses preserve the direction of directed trails.
-A consistently oriented closed trail contributes zero imbalance at
-every vertex, including vertices visited repeatedly.
-
-Rebuild from single surviving edges for the next pass. If fewer
-than half of the initial occurrences of a pass finish, at least a
-sixth lie in unfinished large blocks. By~\eqref{eq:shrink} the pass
-then removes an $\Omega(1/g)$ fraction. There are only polynomially
-many occurrences, so $O(g^2)$ passes suffice. The physical edge load
-of a block operation is at most the number of layers. All operations
-therefore satisfy Lemma~\ref{lem:fixed}. The final orientations
-leave imbalance only at free ends, and the retained open trails in
-the second operation have their last block labels.
+The $O(s)$ length classes, like the matching phases, cost $O(ps^2)$
+rounds in total per pass. At most $19/20$ of the copies present at
+the start of a pass can remain unfinished, by the large-block
+fraction and~\eqref{eq:shrink}. Thus $O(s)$ passes suffice.
+Repeated physical links cause no extra factor. Each pass over
+disjoint position intervals reserves at most one use per copy in
+each sweep, and Lemma~\ref{lem:fixed} allows distinct ticks of
+one job on the same link.
 \end{proof}
 
-\subsection{Rounding a flow and delivering records}
-
-Use fixed reference directions for signed flows and write
-$\divg f(v)$ for net outflow. The routing graph may be a disjoint
-union of parts with a single sink in each. Global coordination can
-still use the original communication tree.
-
 \begin{lemma}[Delivery]\label{lem:delivery}
-Suppose both endpoints know the flow on each routing edge. Its
-magnitude is at most $M=\Ot(n)$ and it has a common power-of-two
-denominator of polynomial size. Each nonsink has nonnegative integral
-divergence equal to its number of logical packets for its part's sink.
-Each sink has the opposite total divergence in its part. All packets
-can be delivered deterministically in $\Ot(n)$ rounds.
+Suppose both endpoints of every link in a connected part know an
+integral signed flow of magnitude $O(p)$ per link. Each vertex
+except a designated sink has nonnegative net outflow equal to its
+number of packets for the sink. All packets can be delivered in
+$O(ps^3)$ deterministic rounds with polynomial local work.
 \end{lemma}
 
 \begin{proof}
-With denominator $2^j>1$, the edges of odd numerator have even degree
-at every vertex by integrality of divergence. Pair all their incidences
-in ID order. Lemma~\ref{lem:trail} orients them with zero imbalance.
-Add one unit of numerator in that orientation, using the appropriate
-sign in the reference directions. All numerators are now even and the
-denominator can be halved. The divergence is unchanged. Each edge
-value stays in the interval between its previous floor and ceiling,
-also for a negative value. These intervals nest. After $O(g)$ steps
-the flow is integral with magnitude at most $\lceil M\rceil$.
-
-Direct each nonzero edge along its flow, writing $f$ for its
-nonnegative value. Pair incidences of odd-valued edges, leaving
-one free at each vertex of odd degree in that subgraph. Orient by
-Lemma~\ref{lem:trail}. Let $z$ be $+1$ or $-1$ according as the
-orientation agrees or disagrees with the flow on an odd edge, and
-zero elsewhere. Split into
-\[
- f_1=(f+z)/2,\qquad f_2=(f-z)/2.
-\]
-Both are nonnegative integral flows. At each vertex $\divg z$ has
-magnitude at most one and the parity of $\divg f$. The two child
-divergences are therefore the floor and ceiling of half the parent
-divergence, in some order. In particular, supply and deficit signs
-are preserved and a zero divergence stays zero.
-
-Split to depth $\lceil\log_2\max\{1,\lceil M\rceil\}\rceil$, batching
-all layers at the same depth in one call to Lemma~\ref{lem:trail}.
-The maximum edge value is rounded up after each halving, so the
-$O(1+M)$ final layers have values zero or one. In each layer pair
-incoming and outgoing incidences up to the smaller count at each
-vertex. Every open trail starts at a supply and ends at the sink of
-its part. Such a trail cannot enter a paired circuit, since an
-incidence there already has a predecessor.
-
-Apply the directed operation of Lemma~\ref{lem:trail}. A trail with
-distinct endpoints survives shortening. The number of surviving
-starts at each nonsink, summed over the layers, is its supply.
-Assign packets bijectively to those starts. Each labelled trail now
-defines a job carrying one packet one edge per tick. Each edge occurs
-at most once in a layer. Lemma~\ref{lem:fixed} delivers the packets
-with the claimed round bound.
+Replace each nonzero flow by that many unit copies in its direction,
+using the absolute value. In copy order, pair incoming with outgoing
+incidences up to the smaller count at each vertex. The free starts
+at each nonsink are exactly its supply, and only the sink can have
+free ends. By Lemma~\ref{lem:trail} we obtain short labelled walks
+preserving every start and end vertex. Assign packets bijectively to
+the surviving starts at their respective vertices. A packet follows
+its walk one edge per tick. The sender of every occurrence knows
+its relative tick from its position. The link load is bounded by
+the original number of copies, so Lemma~\ref{lem:fixed} completes
+the delivery in a further $O(ps)$ rounds.
 \end{proof}
 
 \section{Cut summaries and their physical realization}\label{sec:summary}
 
-For an undirected capacitated graph $F$, let $c_F(X)$ denote the
-capacity of the cut of $X$. All graphs in this section use the same
-vertex set, allowing isolated vertices. A sparse approximation can
-give a large capacity to a single edge. That edge still carries only
-one packet per direction in a physical slot. To use the approximation
-for collection, we keep its construction history and recover a flow
-on the original edges one level at a time.
+For an undirected capacitated graph $F$ write $c_F(X)$ for the
+capacity of the cut of $X$. We use all $p$ vertices of the part,
+allowing isolated vertices. A summary may put large capacity on
+one link. To respect its physical bandwidth we keep the construction
+history and lift divergences through it. A small increase in the
+capacity multiplier at each step allows integer flows throughout.
 
 \begin{lemma}[Cut summaries]\label{lem:summary}
-Let $F$ be a locally specified subset of physical links with unit
-capacities. In $\Ot(n)$ deterministic rounds all vertices can learn
-a weighted subgraph $H$ with $O(ng^2)$ edges satisfying
+Let $F$ be a locally specified subset of links in a connected part
+of size $p$, with unit capacities. In $O(ps^3)$ deterministic rounds
+all vertices of the part can learn a weighted subgraph $H$ of $F$
+with $O(ps^2)$ edges satisfying
 \begin{equation}\label{eq:cut}
- \tfrac12 c_F(X)\le c_H(X)\le c_F(X)\qquad\text{for every }X.
+ \tfrac34 c_F(X)\le c_H(X)\le c_F(X)\qquad\text{for every }X .
 \end{equation}
-Retain the intermediate summaries. Given a publicly known integral
-vector $a$ and a positive integer $M=\Ot(n)$ satisfying
+Retain the intermediate summaries. Given a public integral vector
+$a$ and a positive integer $M=O(p)$ satisfying
 \begin{equation}\label{eq:demand}
  |a(X)|\le M c_H(X)\qquad\text{for every }X,\qquad
  a(X)=\sum_{v\in X}a(v),
 \end{equation}
-in a further $\Ot(n)$ rounds the endpoints can learn a flow on $F$
-of divergence $a$, magnitude at most $M$ per edge and polynomial
-power-of-two denominator.
+in a further $O(ps^3)$ rounds the endpoints can learn an integral
+flow on $F$ of divergence $a$ and magnitude at most $M+2(s+2)$
+per link. Both constructions use polynomial local bit complexity.
 \end{lemma}
 
 \begin{proof}
-We construct the summaries from the leaves of a binary tree and lift
-a flow from its root. The same communication paths serve both steps.
+We first arrange the merges so that a flow can later be sent
+back down the same tree.
 
 \paragraph{Where the summaries are stored.}
-Broadcast the parent records of the global spanning tree. Order
+Broadcast the parent records of the part tree. Order
 children by ID and take the depth-first tour, including returns.
-Everyone now knows the $2n-1$ vertex visits. Assign each edge of $F$
+Everyone now knows the $2p-1$ vertex visits. Assign each edge of $F$
 to the first visit of its lower-numbered endpoint. A leaf visit holds
-at most $n-1$ edges. Make a balanced binary tree by dividing the
+at most $p-1$ edges. Make a balanced binary tree by dividing the
 sequence of visits into consecutive intervals, with height at most
-$h=g+1$. Host each interval at its first visit.
+$h=s+1$. Host each interval at its first visit.
 
 At a merge the parent and the left child have the same host. Pipe
 the right child's list backwards along the intervening tour segment.
 At one depth the parent intervals are disjoint in tour positions,
 and a tree edge has only two tour occurrences in total. Two slots
 per step suffice, even when the segment revisits a processor. Thus
-lists of length at most $L$ at one depth cost $O(n+L)$ rounds
+lists of length at most $L$ at one depth cost $O(p+L)$ rounds
 together. Sending lists down uses the reverse construction.
 
 \paragraph{Compression in integer units.}
-Use initial capacity $B=2^{\lceil 10\log_2(2n)\rceil}$ per physical
-edge and let $\eta=1/(4h)$. At a merge let $U$ be the union of the
-child summaries in these units. We seek a subgraph with integer
-capacities, $O(n/\eta^2)$ edges and all cut values between
-$(1-\eta)c_U$ and $c_U$.
+Start with $B=16h$ units per edge at the leaves. In fact any
+polynomially bounded integer $B\ge 11h$ suffices. Put
+$\eta=1/(4h)$. At a merge let $U$ be the union of the two child
+summaries in these units. We use a deterministic rational form of
+the barrier construction of Batson, Spielman, and
+Srivastava~\cite{BSS}, given below. It finds a reweighting on
+$O(p/\eta^2)$ edges of $U$ with cut values between
+$(1-\eta/2)c_U$ and $c_U$. Round the capacities down to integers
+and delete entries rounded to zero.
 
-For existence apply the graph sparsification theorem of Batson,
-Spielman, and Srivastava~\cite{BSS} componentwise with
-$d_0=\lceil(8/\eta)^2\rceil$. After scaling the upper quadratic-form
-bound to one, the lower factor is at least
-\[
- \left(\frac{\sqrt{d_0}-1}{\sqrt{d_0}+1}\right)^2
- \ge 1-\frac{4}{\sqrt{d_0}}\ge 1-\eta/2 .
-\]
-Evaluating on indicator vectors gives cut bounds, with support
-$O(nd_0)$. Round the reweighted capacities down to integers, losing
-at most $n^2$ units on any cut.
+Inductively, at height $j$ every cut retains at least
+$(1-\eta)^j$ of the capacity in its underlying leaf edges, with
+no increase. Indeed the sum of the child bounds gives the estimate
+with exponent $j-1$ before compression. If $f$ original leaf edges
+cross a cut, its capacity in $U$ is at least
+$(1-\eta)^h B f\ge 3Bf/4$. The reweighting uses only those
+original edges, so rounding loses at most $f$ units on this cut.
+Since $4/(3B)\le 1/(8h)=\eta/2$, the loss is at most $\eta c_U/2$.
+This includes zero cuts and proves the induction. Each edge weight
+is at most $p^2B$ by singleton cuts. Each list has $O(ps^2)$
+words, and $O(s)$ levels cost $O(ps^3)$ rounds. Hosts keep both
+children. Broadcast the root summary divided by $B$ as $H$.
+This proves~\eqref{eq:cut} with lower factor at least $3/4$.
 
-To justify the rounding, induct on interval height $j$. Each cut
-retains at least $(1-\eta)^j$ of its capacity in the underlying
-leaf edges, with no increase. Leaves are exact. At an internal node,
-adding the child bounds gives the assertion before compression with
-exponent $j-1$. Every positive cut of $U$ thus has value at least
-$(1-\eta)^h B\ge 3B/4$. Since $n^2\le 3B/(32h)$, the rounding loss
-is at most $\eta c_U(X)/2$ on such a cut. A zero cut remains zero.
-This proves the required merge bound and the induction.
+\paragraph{Integer lifting.}
+In this paragraph use capacities divided by $B$ at \emph{every}
+node, so a leaf edge has capacity one. Let $Q$ be the summary at
+a node and let $F_Q$ be its uncompressed unit graph. Since the
+support lies in $F_Q$, the number of positive summary edges
+crossing $X$ is at most $c_{F_Q}(X)\le 2c_Q(X)$. Consequently,
+for any nonnegative multiplier $t$,
+\begin{equation}\label{eq:floor}
+ \sum_{e\in\delta_Q(X)}\lfloor(t+2)Q_e\rfloor
+ \ \ge\ (t+2)c_Q(X)-2c_Q(X)=t c_Q(X),
+\end{equation}
+where $\delta_Q(X)$ is the set of crossing edges and $Q_e$ the
+capacity of $e$. The same estimate holds for the union of two
+child summaries by addition. This use of support containment
+avoids having to round a distributed fractional flow.
 
-The host enumerates integer subgraphs in order of support size,
-testing all cuts and using a fixed order for ties. The search is
-finite since singleton cuts bound each weight by $n^2B$.
-The existence argument bounds the support of the first successful
-graph without requiring communication of real weights. The host
-retains both child summaries. Each outgoing list has $O(ng^2)$
-words. Divide the root capacities by $B$ and broadcast the resulting
-$H$. The induction gives~\eqref{eq:cut}.
-
-\paragraph{Lifting divergences.}
-On the stored root graph prescribe divergence $Ba$ and multiply the
-integer capacities by $M$. Condition~\eqref{eq:demand} forces balance
-on the full set and on each component. Replace each undirected edge
-by both orientations of the given capacity. Join a supersource to
-supplies and deficits to a supersink with capacities equal to their
-magnitudes. For a cut with ordinary vertices $X$ on the source side,
-the excess over total supply is
-\[
- MBc_H(X)-Ba(X)\ge 0.
-\]
+For integral capacities and integral demands $a$, the conditions
+$|a(X)|\le c(X)$ for all cuts imply a signed integral flow of
+net outflow $a$. To see this, the full-set condition gives balance.
+Use both directions of each edge with the indicated capacity.
+Join a supersource to the supplies and the deficits to a supersink,
+with capacities equal to their magnitudes. A source-side cut with
+ordinary vertices $X$ has excess $c(X)-a(X)$ over total supply.
 Integral max-flow min-cut gives a saturating flow. Cancel opposite
-amounts to get a signed integral flow.
+directions. Fix deterministic augmenting-path choices throughout.
 
-Suppose a host has such a flow on its stored summary $Q$, with
-divergence vector $b_Q$. Its two child graphs $Q_1,Q_2$ satisfy
+At the root use capacities $\lfloor(M+2)H_e\rfloor$.
+Equations~\eqref{eq:demand} and~\eqref{eq:floor} ensure feasibility.
+Suppose a host has an integral flow on $Q$ with magnitudes at most
+$tQ_e$, with divergence vector $b_Q$. Before this node's compression
+the graph was $Q_1\cup Q_2$, so
 \[
- |b_Q(X)|\le M c_Q(X)
- \le M\bigl(c_{Q_1}(X)+c_{Q_2}(X)\bigr).
+ |b_Q(X)|\le t c_Q(X)
+ \le t\big(c_{Q_1}(X)+c_{Q_2}(X)\big).
 \]
-The same transshipment argument gives a flow of divergence $b_Q$
-in their union under the multiplied capacities. The host computes
-one locally. The child supports are disjoint by leaf ownership.
-Send the restriction to each child along the tour. The two new
-divergence vectors need only sum to $b_Q$. This is where collection
-at a single sink in each part is useful, since we need no prescribed
-pairing of individual paths through the summaries.
-
-Each listed signed flow has magnitude at most $Mn^2B$, so the
-reverse pass uses the same word bounds. At the leaves the combined
-divergence is $Ba$ and each edge magnitude is at most $MB$. Inform
-the other endpoint on each physical link and divide by $B$. This
-gives the claimed flow.
+By~\eqref{eq:floor} the host can solve the same integral problem
+on the union with multiplier $t+2$ and floored capacities.
+The supports are disjoint by leaf ownership. Send the restrictions
+to the respective hosts. Only their divergences have to sum to
+$b_Q$. At the leaves the combined divergence is $a$ and the
+multiplier is at most $M+2(h+1)$. Notify the other endpoint on
+each link. All capacities and flows are polynomial in $p$.
+Integral augmentations therefore suffice in polynomial time,
+and the top-down communication has the same cost as construction.
 \end{proof}
+
+\subsection{Rational implementation of compression}\label{sec:barriers}
+
+The issue in applying spectral sparsification locally is the size
+of the numbers maintained over many updates. We give the details
+of a slack choice in the two-barrier proof of~\cite{BSS}. It permits
+an inverse step size on a fixed rational grid.
+
+Work in one nontrivial connected component of the positive support
+of $U$ with $m$ edges. Skip isolated vertices.
+Ground one vertex and let $D$ be the positive definite reduced
+Laplacian of dimension $d$. Write $D=\sum_e D_e$, where $D_e$
+is the contribution of one weighted edge. For the analysis set
+$P_e=D^{-1/2}D_eD^{-1/2}$. These positive semidefinite rank-one matrices sum
+to $I$. Put $r=\lceil12/\eta\rceil$, $\Delta=1+4/r$. Start
+$A=0$ between barriers $l=-dr$ and $u=dr$, maintaining
+$lI\prec A\prec uI$ and
+\[
+ \Phi^u(A)=\operatorname{tr}\big((uI-A)^{-1}\big)\le1/r,\qquad
+ \Phi_l(A)=\operatorname{tr}\big((A-lI)^{-1}\big)\le1/r .
+\]
+Raise $u$ by $\Delta$ and $l$ by one. Write
+$X=(u+\Delta)I-A$ and $Y=A-(l+1)I$. Both are positive definite,
+since the old lower gaps are at least $r$. Set
+\[
+ d_U=\Phi^u(A)-\operatorname{tr}X^{-1},\qquad
+ d_L=\operatorname{tr}Y^{-1}-\Phi_l(A).
+\]
+Both are positive. For each edge compute
+\[
+ U_e=\frac{\operatorname{tr}(X^{-2}P_e)}{d_U}
+        +\operatorname{tr}(X^{-1}P_e),\qquad
+ L_e=\frac{\operatorname{tr}(Y^{-2}P_e)}{d_L}
+        -\operatorname{tr}(Y^{-1}P_e).
+\]
+If $U_e\le q\le L_e$, add $P_e/q$ to $A$. Indeed the rank-one
+inverse formula gives an increase of
+$\operatorname{tr}(X^{-2}P_e)/(q-\operatorname{tr}(X^{-1}P_e))$
+in the shifted upper potential, at most $d_U$. Its positive
+denominator also ensures $X-P_e/q\succ0$. The shifted lower
+potential decreases by
+$\operatorname{tr}(Y^{-2}P_e)/(q+\operatorname{tr}(Y^{-1}P_e))$,
+at least $d_L$. This restores both invariants at the new barriers.
+
+For an old upper gap $x$ the drop $1/x-1/(x+\Delta)$ is at least
+$\Delta/(x+\Delta)^2$. For an old lower gap $y$ the rise
+$1/(y-1)-1/y$ is at most $1/(y-1)^2$. Since $\sum_e P_e=I$,
+and decreasing gaps $y\ge r$ by one increases the lower potential
+by a factor at most $r/(r-1)$, we get
+\[
+ \sum_e U_e\le 1/\Delta+1/r,\qquad
+ \sum_e L_e\ge 1-1/(r-1).
+\]
+The difference in favor of the lower scores is at least $1/r$
+for $r\ge16$. Hence some interval $[U_e,L_e]$ has length at least
+$1/(mr)$. Choose its first multiple of $1/(mr)$. It is positive
+and at most two, since
+$\operatorname{tr}(Y^{-2})/d_L\le r/(r-1)$ by comparing the same
+lower gaps. Here $r\ge16$ by construction.
+
+After $dr^2$ updates divide by the final upper barrier
+$d(r^2+5r)$. The lower factor is
+$(r^2-r)/(r^2+5r)\ge1-6/r\ge1-\eta/2$. Undoing the normalization
+gives a reweighting with at most $dr^2$ edges. Cut indicators can
+be shifted to vanish at the grounded vertex without changing their
+energy. Summing over components gives the claimed cut bounds.
+
+To compute the traces, replace every $P_e$ by $D_eD^{-1}$ and
+$A$ by the corresponding sum. This is simultaneous similarity by
+$D^{1/2}$, so all traces agree. Only rational matrices are needed.
+Each coefficient added to the unnormalized Laplacian is $mr/j$
+for an integer $1\le j\le 2mr$. A product of the denominators
+over all $dr^2$ steps has polynomial bit length. Recompute the trace
+expressions from the accumulated coefficients at each step. Clearing
+denominators gives polynomial-bit integer matrices, whose minors
+also have polynomial bit length by the determinant expansion.
+Exact elimination, for example by fraction-free elimination, thus
+uses polynomially many bit operations. Only the rounded summaries
+are communicated.
 
 \section{Which arcs must reach the coordinator?}\label{sec:select}
 
-At a given recursion depth the active parts $P$ are vertex-disjoint,
-and each induces a connected physical graph. Apply
-Lemma~\ref{lem:summary} once to the union of their internal physical
-links. Fix a part $P$. In this section $G$ is the unit-capacity
-physical graph on $P$ and $H$ is the restriction of the summary to
-$P$. All nontrivial cuts in $H$ are positive by~\eqref{eq:cut}.
-Write $w_F(A,B)$ for the capacity between disjoint vertex sets in a
-graph $F$.
+Let $P$ be a connected part with $p\ge2$ and $G$ its unit-capacity
+physical graph. Construct and store the summary $H$ of $G$ by
+Lemma~\ref{lem:summary}. Every nontrivial cut of $H$ is positive.
 
 \subsection{A balanced partition with cut witnesses}
 
-Every processor can now compute the same Gomory--Hu tree of
-$H$~\cite{GH}. We use the fundamental-cut property. Deleting any tree
-edge partitions the vertices into the shores of a minimum cut in $H$
-between its endpoints. One may enumerate labelled trees and test
-these bipartitions against all cuts, assigning each edge its cut
-value. The theorem guarantees success.
+All members of $P$ construct the same Gomory--Hu tree of
+$H$~\cite{GH} using the cut-tree algorithm with deterministic
+minimum cuts, in the common integer units. This takes polynomial
+local work. We use the fundamental cuts of the tree. Deleting a
+tree edge exhibits an actual minimum cut in $H$ between its endpoints.
 
 Take a vertex-count centroid $r$ of this tree as coordinator. Such a
 vertex is obtained by moving into a component of more than half the
@@ -705,10 +846,13 @@ neighbor of $r$ in $C$, then
 \begin{equation}\label{eq:witness}
  c_H(C)=\lambda_H(x_C,r),
 \end{equation}
-where $\lambda_H$ is minimum cut capacity. We use the partition into
-these branches and the singleton $\{r\}$. Recurse separately on the
-physical components of $G[C]$, setting distances across different
-components of $C$ to infinity.
+where $\lambda_H$ is minimum cut capacity. The branch $C$ is
+connected in the positive support of $H$. Otherwise removing a
+component of $H[C]$ not containing $x_C$ would decrease the cut
+strictly, since that component has positive capacity to the outside
+and none to the rest of $C$. This contradicts~\eqref{eq:witness}.
+Thus $G[C]$ is connected as well. We recurse on the branches and
+use $\{r\}$ as a singleton class.
 
 \subsection{Local selection after the children have finished}
 
@@ -734,9 +878,9 @@ head $v$.
 \end{enumerate}
 Each reporter removes duplicates by directed arc. A record contains
 the two endpoint IDs and the length. The coordinator removes any
-duplicates between reporters. A global list supplies portal flags.
+duplicates between reporters. A part-wide list supplies portal flags.
 Exchanging both internal tables with all physical neighbors in the
-same branch takes $O(n)$ rounds, as each direction of each link can
+same branch takes $O(p)$ rounds, as each direction of each link can
 carry a separate stream. This suffices for all equality tests. An
 incidence flag informs the opposite endpoint of each selection.
 
@@ -758,81 +902,94 @@ $J$. Unreachable pairs remain unreachable in both subgraphs.
 
 \subsection{Controlling all cuts at once}
 
-Suppose many portals lie beyond a common exit from a set containing
-$v$. If ties are resolved separately for each portal, different
-equal-length branches from $v$ to the exit could all be reported.
-We will charge just one first hop to that exit. The least-ID rule
-makes this possible by fixing a common prefix.
-
 \begin{lemma}[Reports across every cut]\label{lem:reports}
-For every $S\subseteq P\setminus\{r\}$, let $d=c_G(S)$. Each
-$v\in S$ reports at most $18d$ distinct records.
+Suppose $\alpha c_G\le c_H\le c_G$ on all cuts, with $\alpha>0$.
+For every $S\subseteq P\setminus\{r\}$ and every $v\in S$, let $C$
+be the branch of $v$ and $t_v$ the number of physical links from
+$v$ to $P\setminus C$. The number $a_v$ of distinct directed
+records reported by $v$ satisfies
+\[
+ a_v+t_v\le 2c_G(C\cap S)\le(2/\alpha)c_H(S)\le(2/\alpha)c_G(S).
+\]
 \end{lemma}
 
 \begin{proof}
-Fix $v\in S$ and its branch $C$. Set
-\[
- X=C\cap S,\qquad Y=C\setminus X,\qquad Z=P\setminus C,\qquad
- q=w_G(X,Z).
-\]
-Some edges counted by $q$ can end in other branches of $S$, so
-they need not cross the cut of $S$. If $x_C\in S$, then $S$
-separates the two witnesses in~\eqref{eq:witness}, and
-\[
- q\le c_G(C)\le 2c_H(C)\le 2c_H(S)\le 2d .
-\]
-If $x_C\notin S$, then $Y$ still separates $x_C$ from $r$.
-Minimality gives $c_H(C)\le c_H(Y)$. Cancelling $w_H(Y,Z)$ yields
-$w_H(X,Z)\le w_H(X,Y)$. Since $Y$ lies outside $S$, we obtain
-\begin{equation}\label{eq:q}
- q\le c_G(X)\le 2c_H(X)\le 4w_H(X,Y)\le 4c_H(S)\le 4d .
+Put $X=C\cap S$. Since $C\cup S$ contains $x_C$ and avoids $r$,
+minimality and submodularity give
+\begin{equation}\label{eq:intersect}
+ c_H(X)\le c_H(C)+c_H(S)-c_H(C\cup S)\le c_H(S).
 \end{equation}
-The transfers between $G$ and $H$ compare whole cuts only.
-In particular, we have made no approximation assumption about
-$w_G(X,Z)$ relative to $w_H(X,Z)$.
+The first inequality follows edge by edge. Applying the cut bounds
+to $X$ and $S$ proves the last two inequalities in the lemma.
+In particular we never compare capacities between two individual
+sets in the two graphs.
 
-Consider first-hop choices at $v$ in one orientation. At most $q$
-portals lie in $X$, each accounting for at most one choice. For every
-other reachable portal follow the chosen path to its first edge
-from $X$ to $Y$. There are at most $d$ possible exit edges.
+Consider one orientation of the internal graph. Charge each chosen
+first hop to a physical edge leaving $X$. For a portal in
+$X\setminus\{v\}$ use one of its edges to $P\setminus C$.
+Different such portals have distinct charging edges, none incident
+to $v$. For a portal in $C\setminus X$ follow the chosen path to
+its first edge from $X$ to $C\setminus X$ and use that edge.
+The two types of charges are disjoint.
 
-The greedy rule gives the lexicographically least vertex sequence
-among shortest paths to a fixed target. Each prefix is itself the
-lexicographically least shortest path to its endpoint. Indeed, a
-shorter or lexicographically earlier equally short prefix could be
-spliced into the path. If the splice repeated a vertex, deleting a
-positive cycle would strictly improve the optimum. Otherwise the
-splice contradicts optimality or the lexicographic choice. Thus the
-prefix to the tail of a given exit is fixed. If the tail is $v$,
-the exit itself fixes the first hop. The same proof applies in the
-reverse graph.
-
-Together the two orientations give at most $2(q+d)$ internal reports.
-Even allowing both directions on every crossing link incident to
-$v$ gives at most $2q$ further records. Hence the total is at most
-$4q+2d\le 18d$.
+In the second case all paths charged to the same exit have the same
+first hop. Indeed the prefix up to the head of the exit is shortest
+and uses the least possible first-hop ID among shortest prefixes.
+A shorter prefix, or one of equal length with a smaller first hop,
+could be spliced in. Any repetition after the splice would give a
+positive cycle whose removal strictly improves the optimum.
+Otherwise the splice contradicts optimality or the tie rule for
+the original destination. Thus each orientation accounts for at
+most $c_G(X)-t_v$ distinct internal records. Only the tail reports
+a crossing arc, so there are at most $t_v$ more. This proves the
+first inequality.
 \end{proof}
+
+The factor two in front of $c_G(C\cap S)$ is necessary. Use an
+undirected four-vertex path $v,b,r,z$ with unit lengths and use
+the path itself as an exact cut tree. With centroid $r$, branch
+$\{v,b\}$ and $S=\{v\}$, both orientations of the edge $vb$ are
+reported by $v$. With summary $\alpha G$ the same path gives
+equality in $a_v+t_v\le(2/\alpha)c_H(S)$. For the construction
+in~\eqref{eq:cut} we may take $\alpha=3/4$, giving a factor of
+$8/3$. The example only forces a factor of two relative to the
+physical cut.
+
+In fact we can approach two with the same asymptotic costs.
+Fix an integer $z\ge4$ and use $\eta=1/(zh)$ and $B\ge3zh$
+in the compression proof, with $B$ polynomial in $p$.
+The rounding fraction $4/(3B)$ is still at most $\eta/2$, so
+$\alpha\ge(1-\eta)^h\ge1-1/z$. The list bound grows to
+$O(z^2ps^2)$ words. Thus the report factor is at most
+$2+2/(z-1)$, giving the abstract's claim by taking
+$z\ge1+2/\varepsilon$. This variant may use the general integer
+lift of Lemma~\ref{lem:summary}. We use the explicit $8/3$ bound below.
 
 \subsection{Collection on the original links}
 
-Set $a(v)$ equal to the number of records of each noncoordinator and
-set $a(r)$ to minus their sum in the part. Broadcast the counts as
-one global list. Each reporter chooses among at most $2(n-1)$ incident
-arcs. For $S$ avoiding $r$, Lemma~\ref{lem:reports} gives
+Broadcast the noncoordinator counts in $P$, putting $a(v)=a_v$
+for $v\ne r$ and $a(r)=-\sum_{v\ne r}a_v$. Each count is at most
+$2(p-1)$ before balancing. For a cut avoiding $r$,
+Lemma~\ref{lem:reports} gives
 \[
- a(S)\le 18|S|\,c_G(S)\le 36n\,c_H(S).
+ a(S)\le (8/3)|S|c_H(S).
 \]
-For $S$ containing $r$, use the complement within $P$. For a cut
-meeting several parts, sum the resulting absolute bounds, taking
-zero divergence on inactive vertices. This proves~\eqref{eq:demand}
-for the global union with $M=36n$.
+For a cut containing $r$ use its complement. Thus
+$M=\lceil 8(p-1)/3\rceil$ suffices in~\eqref{eq:demand}.
 
-Apply Lemma~\ref{lem:summary} with the stored summaries and then
-Lemma~\ref{lem:delivery}. All coordinators receive their records in
-one batched procedure in $\Ot(n)$ rounds. Each $r$ already has its
-own records and knows the vertex list, including isolated vertices
-of $J$. It therefore knows $J$ exactly. Each endpoint knows its
-incident arcs of $J$.
+Here $M$ is known even before constructing the summary. We can
+bound the physical load by $M$ itself. If $M\ge11h$, use $B=M$
+in Section~\ref{sec:summary}. At every node the capacities after
+multiplication by $M$ are then integers. Both the root flow and
+every lift use multiplier $M$ unchanged, since the union before
+compression dominates the parent on all cuts. If $M<11h$ then
+$p=O(s)$, so even the original edge lists fit in $O(ps)$ words.
+Use the exact graph at every merge and the same multiplier.
+
+Apply Lemmas~\ref{lem:summary} and~\ref{lem:delivery}. Within
+$O(ps^3)$ rounds $r$ knows all of $J$, including isolated vertices
+from the roster. The endpoint flags already identify incident arcs
+of $J$ at every vertex.
 
 \section{Shortest paths on a graph known to one processor}\label{sec:plan}
 
@@ -843,33 +1000,35 @@ short because the same landmarks and filters serve many ordered pairs.
 The distances themselves are computed at their destinations.
 
 \begin{lemma}[A plan for a known graph]\label{lem:plan}
-In each disjoint part $P$, suppose one processor knows the full
-positive-length input graph $J$ and each vertex knows its incident
-arcs of $J$. Then all these graphs admit a simultaneous deterministic
-APSP computation in $O(ng^3)$ rounds. Each coordinator distributes
-$O(|P|g^2)$ words over the original global tree. The graph $J$ may
-be disconnected.
+In a connected part $P$ of size $p$, suppose one processor knows
+the full graph $J$ on $P$, with positive $O(g)$-bit integer
+lengths and arcs supported by physical links, and each vertex knows
+its incident arcs of $J$. Then all
+vertices can obtain both orientations of the distance tables
+deterministically in $O(ps^3)$ rounds with polynomial local work.
+The coordinator distributes $O(ps^2)$ words over the part tree.
+The graph $J$ may be disconnected.
 \end{lemma}
 
 \begin{proof}
-We adapt the landmark and filtered-broadcast method of Bernstein and
-Nanongkai~\cite{BN}. All data used to select a plan, including each
-job's trace in isolation, are functions of $J$. We prove existence
-of the choices by counting. The coordinator finds each choice by
-finite enumeration, using the first valid answer in a fixed order.
+We adapt the landmark and filtered-broadcast method of Bernstein
+and Nanongkai~\cite{BN}. The coordinator can compute exact distances,
+shortest paths and the transmission trace of each isolated job
+from $J$. We explain how to choose the plan in polynomial time
+and execute it using only incident data and the announced choices.
 
 \paragraph{Landmark sets.}
 Write $p=|P|$, $L=\lceil\log_2 p\rceil$ and
-$K=\lceil 100\log_2(2n)\rceil$. Singletons are immediate. Fix a
+$K=12s$. Singletons are immediate. Fix a
 shortest path of minimum hop count for each reachable ordered pair,
 with ties decided by ID order. These paths are simple. Take $S_0=P$
 and $S_{L+1}=\varnothing$. For $1\le j\le L$, choose $S_j$ of
 size at most $\lceil Kp/2^j\rceil$ hitting the first $2^j$ vertices
-of every fixed path of at least $2^j$ hops. That many uniform draws
-with replacement miss a specified prefix with probability at most
-$\exp(-K)$. There are at most $p^2$ prefixes at this scale, so a
-hitting set exists after removing duplicate draws. An empty family
-needs no landmarks. The sets at different scales need not be nested.
+of every fixed path of at least $2^j$ hops. Repeatedly take a vertex
+belonging to the most unhit prefixes. By averaging, each choice
+covers at least a $2^j/p$ fraction of those remaining, so after the
+indicated number of choices at most $p^2\exp(-K)<1$ remain.
+Stop early if there are none. The sets need not be nested.
 
 \paragraph{Distance recurrence.}
 Process $i=L,L-1,\ldots,0$. At phase $i$ put $A=S_i$ and $B=S_{i+1}$.
@@ -903,14 +1062,10 @@ all $a\in A$. For each $(a,v)$ order $B_j$ by the score
 \]
 breaking ties by ID, including ties at infinity. If $m=|B_j|\ge K$,
 choose $B_{j+1}$ of size $r'=\lfloor m/2\rfloor$ hitting the first
-$K$ elements of every ordering. A uniform subset misses a given list
-with probability
-\[
- \frac{\binom{m-K}{r'}}{\binom{m}{r'}}
- \le (1-r'/m)^K\le (2/3)^K .
-\]
-The union bound over at most $p^2$ orderings gives existence. If
-$m<K$, go directly to the empty set. Thus $t=O(g)$. For each
+$K$ elements of every ordering. Apply the same greedy rule, filling
+unused places arbitrarily. At most
+$p^2(1-K/m)^{r'}\le p^2\exp(-K/3)<1$ lists can be missed. If
+$m<K$, go directly to the empty set. Thus $t=O(s)$. For each
 $(a,v)$ fewer than $K$ elements of $B_j$ have score strictly below
 the minimum over $B_{j+1}$.
 
@@ -924,7 +1079,10 @@ vertex $v$ evaluates all offered or newly arrived packets by their
 scores at $v$. It knows the suffix distances from the preceding
 phase. If the smallest score strictly improves the held value, the
 vertex adopts it and sends a minimizing packet, with ID tie breaking,
-on all outgoing arcs. Otherwise it sends nothing. Arrivals are used
+on all outgoing arcs. Count the adoption as a logical send even
+at a vertex without outgoing arcs. Without a strict improvement,
+including when there are no packets, the vertex keeps its value
+and sends nothing. Arrivals are used
 at the next tick. Run ticks $0,\ldots,p$ and discard packets still
 in flight at the end of the level.
 
@@ -971,9 +1129,14 @@ at least $q$ sends is at most
  \binom{p}{q}(K/p)^q\le(eK/q)^q .
 \]
 For $q>p$ this chance is zero. There are at most $p(2p+1)$
-vertex--tick pairs, so a start vector with load at most $q$ exists.
-The coordinator enumerates vectors and tests them on the simulated
-traces.
+vertex--tick pairs. Thus the expected number with at
+least $q$ sends is less than one. Fix one start at a time to
+minimize this conditional expectation. For each pair, fixed
+jobs contribute a known count. For each remaining job count its
+successful starts out of $p$ on its isolated trace. Convolving
+these Bernoulli distributions gives the exact tail probability.
+The common denominator divides $p^{|A|}$, so all these local
+calculations take polynomially many bit operations.
 
 Each virtual tick has $q$ logical packet slots per outgoing link.
 A send uses the same packet on all outgoing arcs. Send in source-ID
@@ -985,36 +1148,33 @@ retained values again.
 
 The plan consists of the landmark lists, the nested filter lists
 and a start time for each source job at each level. The coordinator
-can compute all of it in advance. There are $O(g)$ phases, each
-with $O(g)$ levels of at most $p$ names and starts. Hence the plans
-total $O(ng^2)$ words across all parts and can be distributed by
-the global tree. Each level takes $O(pK)$ rounds. Running parts in
-parallel, padding as necessary, costs $O(ng^3)$ rounds including
-the bounded relaxations. Repeat on the reversed transformed graphs
-for the other direction of the distance tables.
+can compute all of it in advance. There are $O(s)$ phases with
+$O(s)$ levels each and at most $p$ names and starts per level.
+Thus the plan uses $O(ps^2)$ words and can be broadcast in
+$O(ps^2)$ rounds. Each level costs $O(pK)$ rounds. The total,
+including the bounded relaxations, is $O(ps^3)$. Repeat on the
+reversal of the transformed graph for the other direction.
 \end{proof}
 
 \section{Assembly and round bound}\label{sec:assembly}
 
 \begin{proof}[Proof of Theorem~\ref{thm:main}]
 After the setup and length conversion of Section~\ref{sec:setup},
-start with the full physical graph. Build the partitions of
-Section~\ref{sec:select} from the top down. At each depth use
-Lemma~\ref{lem:summary} once for the union of the active induced
-graphs and retain the merge information. Every processor knows the
-summary and chooses the same trees, centroids and branches. To refine
-branches into physical components, flood minimum labels for $n$ rounds
-on the allowed links and broadcast one component label per vertex.
-The vertex sets of the next depth are now known. A singleton needs
-only its zero diagonal entry.
+solve the full physical graph recursively. On entering a connected
+part $P$, its members know its roster, hence the allowed links
+and local ranks. A singleton returns its zero entry. Otherwise build
+a tree of the part, compute the summary of Lemma~\ref{lem:summary}
+and retain the information for lifting. All members can now determine
+the same centroid and branches of Section~\ref{sec:select}. Their
+rosters are known and the branches are connected. Start all child
+calls together. They use disjoint vertex sets and only internal links.
+Use a common deadline for their return, padding faster calls.
 
-Process depths in reverse. Within each part, the child tables now
-give both orientations of every internal distance, with infinity
-between different physical components of a branch. Select and gather
-the arcs of $J$ by Section~\ref{sec:select}. Apply Lemma~\ref{lem:plan}
-to all selected graphs at the depth. Equation~\eqref{eq:merge} at the
-endpoints gives exact distances in each part. Induction up to the
-root gives the full transformed tables.
+With exact child tables in both directions, exchange the portal
+flags and neighbor tables and collect $J$ at the centroid. Invoke
+Lemma~\ref{lem:plan}. Equation~\eqref{eq:merge} at the endpoints
+now gives the two exact transformed tables on $P$. The induction
+includes paths leaving a branch and returning to it.
 
 Before decoding, exchange these tables with neighbors. For a reachable
 destination $t\ne v$ choose the least-ID outgoing neighbor $u$ satisfying
@@ -1029,83 +1189,98 @@ the distance from $s$. Self and unreachable entries need no hop.
 The exchange takes $O(n)$ rounds. Decode finite entries
 by~\eqref{eq:decode}. The choice of lengths preserves optimality of
 both kinds of paths for the original input.
+Each table selects minimum-hop shortest paths. The two tie rules
+need not choose the same path.
 
 \paragraph{Accounting.}
-For $M=36n$ there are fewer than $72n$ final layers. Each block has
-length below $8n$. Names consist of a layer, an edge identifier and
-a constant number of position and type fields. Thus the public bounds
-for Lemma~\ref{lem:fixed} can be chosen with $R,T=O(n)$ and polynomial
-name space. Each application includes a fresh choice of seed bits
-for the current reservations. The following upper bounds use the
-original $n$ throughout.
+For clarity, the costs below are for one part of size $p$, excluding
+its child calls. Every packet header uses only a constant number of
+words. In particular a copy name combines a pair of local ranks with
+an index of order $p$, a position is below $8p+1$, and an interval
+or job name adds only a constant number of indices. Map choices in
+Lemma~\ref{lem:fixed} use word-sized counts. Its lists stay local.
+The two directions of a physical link have separate budgets.
 \begin{center}
 \small
 \begin{tabular}{@{}lr@{}}
 \toprule
 Operation & Rounds \\
 \midrule
-Concurrent block passes, including seed selection & $O(ng^3)$ \\
-One shortening pass, including matching and dyadic intervals & $O(ng^6)$ \\
-One batched pairing operation (Lemma~\ref{lem:trail}) & $O(ng^8)$ \\
-Rounding, splitting and delivery at one depth & $O(ng^9)$ \\
-Summaries and flow lifting at one depth & $O(ng^3)$ \\
-Planned APSP at one depth, both orientations & $O(ng^3)$ \\
+Part tree, portal flags and neighbor tables & $O(p)$ \\
+Summary construction and integer lifting & $O(ps^3)$ \\
+One batch of block sweeps, including delays & $O(ps)$ \\
+One pass forming and shortening blocks & $O(ps^2)$ \\
+All shortening passes and final packet delivery & $O(ps^3)$ \\
+Planned APSP in both directions & $O(ps^3)$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-A shortening pass uses $O(g)$ matching phases with $O(g^2)$ colors
-each and $O(g)$ dyadic scales. There are $O(g^2)$ passes in a
-pairing operation and $O(g)$ pairing operations for rounding,
-splitting and final trail preparation together. Summary transport
-uses $O(g)$ tour levels of $O(ng^2)$ words per interval. All lists
-broadcast on the global tree are charged in total. Phases can use
-public time bounds with completed blocks idle, or a tree reduction
-to test for remaining work. None of the delivery operations calls
-APSP.
-
-Every child component has at most half its parent's vertices. Thus
-there are $O(g)$ depths, with disjoint parts at any one depth.
-Adding their costs gives $O(ng^{10})$ rounds. All searches are
-finite, and all choices are deterministic.
+The two intermediate block costs are included in delivery. The
+number of phases can be bounded in advance from the public size
+and load bounds. Lists have public bounds or a tree count, and
+finished jobs can stay idle. Choose a constant $C$ large enough
+for the nonrecursive steps. It can depend on $b$, $c$ and the fixed
+identifier and packet width constants. With $s(p)=\lceil\log_2(2p)\rceil$,
+the worst-case deadline obeys
+\[
+ T(p)\le C p s(p)^3+\max_{1\le q\le p/2}T(q).
+\]
+The sizes on a longest chain sum to at most $2n$. Thus $T(n)=O(ng^3)$
+including synchronization. All local choices have polynomial bit
+cost, and the recursion tree has at most $n$ nonsingleton calls,
+since each removes its own centroid. This proves the theorem.
 \end{proof}
 
-\section{Scope of the finite checks}\label{sec:checks}
+\paragraph{Dependence on weight length.}
+With a public bound of $B_w$ bits per signed weight, the same
+algorithm uses $O(g+B_w)$ bits per distance or arc record by
+Section~\ref{sec:signed}. Serializing such records in fixed fields
+gives the bound
+\[
+ O\bigl(ng^3(1+\lceil B_w/g\rceil)\bigr)
+\]
+with local work polynomial in $n+B_w$. The cost of serialization
+is linear in the number of words per weight. In the star example, allowing
+$2^{B_w-1}$ nonnegative choices per spoke forces
+$\Omega(n(B_w-1)/g)$ rounds at the leaf by counting transcripts.
+For polynomial weights the worst-case gap to the linear bound
+is a factor of $O(g^3)$. The exchange of distances on every link
+can itself use $\Theta(n^3)$ messages on dense graphs.
 
-The accompanying Python program compares recursive merges with
-Floyd--Warshall on all 771 connected labelled simple physical
-graphs of orders two through five, with three fixed weight and
-direction patterns on each, and on further examples. Nine signed
-inputs include two connected three-vertex paths with a negative arc
-and unreachable ordered pairs. In both orientations there is no
-two-arc walk, so the expected table is known directly. Both reference
-algorithms and the decoded recursive answers are checked against it.
+\section{Scope of the checks}\label{sec:checks}
 
-On a subfamily the program also tests landmark and filter invariants,
-flow lifting, rounding, splitting and delivery to a single sink.
-It searches directly for balanced branches with minimum-cut witnesses
-and checks small summaries by enumerating cuts. Separate tests cover
-dyadic deletions on open Euler trails and conditional counting in a
-small prime field. The general sparsification argument, the binary
-seed construction, the distributed communication schedule and the
-round bound are proved analytically. The program does not simulate
-the entire network protocol or formally verify the theorem.
+The accompanying program compares recursive merges with
+Floyd--Warshall on every connected labelled simple physical
+graph of orders two through five, with three prescribed arc and
+weight patterns, and on further examples. It tests signed decoding,
+unreachable pairs, portal choices and the cut inequalities.
+On a subfamily it also exercises isolated filter jobs and integer
+lifting. On three vertices it enumerates connected inputs with each
+arc absent or of weight $-1$, $0$ or $1$. Direct enumeration of
+simple cycles and paths checks the negative-cycle test and both
+routing directions. Separate examples test the affine moment
+calculation over a small field, deletion of closed intervals and
+the rational barrier updates for one triangle. The program chooses
+cuts and summaries centrally and uses small thresholds in the
+filter tests. The general constructions, distributed execution
+and complexity bounds rely on the proofs above.
 
-\subsection*{Formalization}
-The first stage of the Lean~4 formalization proves
-Lemma~\ref{lem:reports} under the cut approximation and branch
-witness hypotheses of Section~\ref{sec:select}. It counts distinct
-directed arcs at each reporter, with the least-ID rule in both
-orientations. Theorem~\ref{thm:main} and Lemmas~\ref{lem:fixed}--\ref{lem:summary}
-and~\ref{lem:plan} are partially formalized. The accompanying
-\texttt{verification.json} lists thirteen groups of open obligations
-(\texttt{paper\_complete: false}), including the distributed construction
-of the summaries and routes, execution from local information, and the
-bounds on message size and total rounds.
+The archived partial Lean~4 formalization establishes, among
+other results, a bound of $18c_G(S)$ for the same reporting rule
+under the cut approximation and branch witness assumptions.
+It also treats signed distance semantics and the merge identity.
+The sharper inequality in Lemma~\ref{lem:reports}, the distributed
+construction and the complexity claims in Theorem~\ref{thm:main}
+are outside that formalization.
 
 \section*{Author contributions and use of AI}
-Qian Peng and Peiwei Wu conceived the research program, formulated the algorithmic framework and proof strategy, reviewed and revised the manuscript and the Lean 4 formalization scope, and take responsibility for the content of the paper. AI assistants (Antigravity and Codex) contributed to proof exploration, Lean 4 formalization, verification scripting, and manuscript drafting.
+Qian Peng and Peiwei Wu conceived the research program, shaped the
+framework and proof strategy, and take responsibility for the content
+of the paper. AI assistants (Antigravity and Codex) contributed to
+proof exploration, verification scripting,
+and manuscript drafting.
 
-\begin{thebibliography}{10}
+\begin{thebibliography}{99}
 \small
 
 \bibitem{A}
@@ -1115,12 +1290,26 @@ shortest paths in near linear rounds in CONGEST model.
 Preprint, 2023.
 \href{https://arxiv.org/abs/2310.00782}{arXiv:2310.00782}.
 
+\bibitem{Pipe}
+Udit Agarwal and Vijaya Ramachandran.
+Distributed weighted all pairs shortest paths through pipelining.
+In \emph{2019 IEEE International Parallel and Distributed Processing
+Symposium (IPDPS)}, pp.~23--32, 2019.
+\doi{10.1109/IPDPS.2019.00014}.
+
 \bibitem{AR}
 Udit Agarwal and Vijaya Ramachandran.
 Faster deterministic all pairs shortest paths in Congest model.
 In \emph{Proceedings of the 32nd ACM Symposium on Parallelism in
 Algorithms and Architectures (SPAA)}, pp.~11--21, 2020.
 \doi{10.1145/3350755.3400256}.
+
+\bibitem{BBL}
+Marc Bui, Franck Butelle, and Christian Lavault.
+A distributed algorithm for constructing a minimum diameter
+spanning tree.
+\emph{Journal of Parallel and Distributed Computing} 64(5),
+571--577, 2004. \doi{10.1016/j.jpdc.2004.03.009}.
 
 \bibitem{BSS}
 Joshua Batson, Daniel A. Spielman, and Nikhil Srivastava.
@@ -1162,6 +1351,13 @@ Public \href{https://github.com/pwrobinson/apsp-lean}{\texttt{apsp-lean}
 repository}, November 2026.
 See the \href{https://github.com/pwrobinson/apsp-lean/blob/7d35ff6759dc4762299fad8b1f1031e826ca163a/ApspStoc/Congest/KT1.lean#L59-L68}{KT1 theorem statement}.
 
+\bibitem{Sched}
+Mohsen Ghaffari.
+Near-optimal scheduling of distributed algorithms.
+In \emph{Proceedings of the ACM Symposium on Principles of Distributed
+Computing (PODC)}, pp.~3--12, 2015.
+\doi{10.1145/2767386.2767417}.
+
 \bibitem{GT}
 Mohsen Ghaffari and Anton Trygub.
 A near-optimal low-energy deterministic distributed SSSP with
@@ -1176,6 +1372,13 @@ Multi-terminal network flows.
 \emph{Journal of the Society for Industrial and Applied Mathematics}
 9(4), 551--570, 1961. \doi{10.1137/0109047}.
 
+\bibitem{HNS}
+Chien-Chung Huang, Danupon Nanongkai, and Thatchaphol Saranurak.
+Distributed exact weighted all-pairs shortest paths in
+$\widetilde{O}(n^{5/4})$ rounds.
+In \emph{58th IEEE Symposium on Foundations of Computer Science
+(FOCS)}, pp.~168--179, 2017. \doi{10.1109/FOCS.2017.24}.
+
 \bibitem{HW}
 Stephan Holzer and Roger Wattenhofer.
 Optimal distributed all pairs shortest paths and applications.
@@ -1189,6 +1392,18 @@ Efficient distributed source detection with limited bandwidth.
 In \emph{Proceedings of the ACM Symposium on Principles of
 Distributed Computing (PODC)}, pp.~\mbox{375--382}, 2013.
 \doi{10.1145/2484239.2484262}.
+
+\bibitem{Nisan}
+Noam Nisan.
+Pseudorandom generators for space-bounded computation.
+\emph{Combinatorica} 12(4), 449--461, 1992.
+\doi{10.1007/BF01305237}.
+
+\bibitem{PR}
+Matteo Pontecorvi and Vijaya Ramachandran.
+Distributed algorithms for directed betweenness centrality and
+all pairs shortest paths.
+\href{https://arxiv.org/abs/1805.08124}{arXiv:1805.08124}, 2019.
 
 \end{thebibliography}
 \end{document}

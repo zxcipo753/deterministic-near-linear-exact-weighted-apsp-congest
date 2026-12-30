@@ -2,6 +2,7 @@
 """Deterministic finite checks for exact weighted APSP in CONGEST."""
 from collections import Counter, defaultdict, deque
 from itertools import combinations, product
+from fractions import Fraction
 from math import comb, inf as INF
 
 STAT = Counter()
@@ -89,7 +90,7 @@ def canonical_path(s, t, arcs, dist):
 
 
 def partition(vertices, capacity):
-    """Exhaustively find exactly the centroid-star cut certificates used in Lemma 5."""
+    """Find balanced branches with the minimum-cut witnesses of Lemma 5."""
     cuts = {x: cut(capacity, x) for x in subsets(vertices)}
     for r in sorted(vertices):
         rest = vertices - {r}
@@ -215,16 +216,13 @@ def recurse(vertices, links, arcs, salt, fine=False):
     if len(vertices) == 1:
         v = min(vertices)
         return {(v, v): 0}
-    # Capacities in quarters. Try deleting edges as well as reweighting them.
-    cap = {e: 2 + (salt + 2 * e[0] + e[1]) % 3 for e in links}
+    # The detailed examples use stored summaries with integer numerators.
+    B = 64 if fine else 4
     if fine:
-        cap = {e: 4 for e in links}
-        for e in sorted(links):
-            w = cap.pop(e)
-            if any(cut(cap, s) < 2 * cut(links, s) for s in subsets(vertices)):
-                cap[e] = w
-            else:
-                STAT["omitted_links"] += 1
+        root = small_tree(vertices, links, B)
+        cap = root[0]
+    else:
+        cap = {e: 2 + (salt + 2 * e[0] + e[1]) % 3 for e in links}
     r, pieces = partition(vertices, cap)
     child = {(i, j): (0 if i == j else INF) for i in vertices for j in vertices}
     blocks = {r: frozenset([r])}
@@ -236,6 +234,7 @@ def recurse(vertices, links, arcs, salt, fine=False):
         portals[C] = {x for e in links for x in e
                       if x in C and not set(e) <= C}
         graph = induced(links, C)
+        check(len(list(components(C, graph))) == 1)
         for part in components(C, graph):
             child.update(recurse(part, induced(graph, part),
                                  induced(arcs, part), salt + 1, fine))
@@ -257,21 +256,25 @@ def recurse(vertices, links, arcs, salt, fine=False):
                             and child[b, v] == child[b, u] + w)
                     records[v].add((z, v))
     for s in subsets(vertices - {r}):
-        d = cut(links, s)
         for C, x in pieces:
             X = C & s
-            q = sum(1 for e in links if set(e) & X and not set(e) <= C)
-            check(q <= (2 if x in s else 4) * d)
+            check(x in C and r not in C)
+            check(cut(cap, C) <= cut(cap, C | s))
+            check(cut(cap, X) <= cut(cap, s))
             for v in X:
-                check(len(records[v]) <= 4 * q + 2 * d <= 18 * d)
+                t = sum(1 for e in links if v in e and not set(e) <= C)
+                check(len(records[v]) + t <= 2 * cut(links, X))
+                check(B * cut(links, X) <= 2 * cut(cap, X))
+                if fine:
+                    check(3 * B * (len(records[v]) + t) <= 8 * cut(cap, s))
                 STAT["vertex_cut_checks"] += 1
-        check(sum(len(records[v]) for v in s) <= 9 * len(vertices) * cut(cap, s))
+        check(B * sum(len(records[v]) for v in s) <= 4 * len(s) * cut(cap, s))
     J = {edge: arcs[edge] for row in records.values() for edge in row}
     STAT["pruned_arcs"] += len(arcs) - len(J)
     if fine:
         counts = {v: len(records[v]) for v in vertices}
         counts[r] = -sum(counts[v] for v in vertices if v != r)
-        route_test(vertices, links, counts, r)
+        route_test(vertices, root, counts, r, B)
     ans = planned_apsp(vertices, J, fine)
     for key in ans:
         ans[key] = min(child[key], ans[key])
@@ -330,184 +333,145 @@ def integral_flow(vertices, cap, a):
     return f
 
 
-def orientation(edges):
-    """Orient paired trails, including circuits. Adjacent odd ends stay unpaired."""
-    adj = defaultdict(list)
-    for e in sorted(edges):
-        for v in e:
-            adj[v].append(e)
-    pair, starts, done = {}, [], {}
-    for v, group in sorted(adj.items()):
-        if len(group) % 2:
-            starts.append((v, group.pop()))
-        for e, g in zip(group[::2], group[1::2]):
-            pair[v, e] = g
-            pair[v, g] = e
-    for v, e in starts + [(e[0], e) for e in sorted(edges)]:
-        while e is not None and e not in done:
-            done[e] = 1 if v == e[0] else -1
-            v = sum(e) - v
-            e = pair.get((v, e))
-    check(set(done) == set(edges))
-    check(all(abs(x) <= 1 for x in divergence(adj, done).values()))
-    return done
-
-
-def rounded(vertices, f, B):
-    before = divergence(vertices, f)
-    check(all(x % B == 0 for x in before.values()))
-    while B > 1:
-        z = orientation([e for e in f if f[e] % 2])
-        STAT["odd_roundings"] += len(z)
-        check(not any(divergence(vertices, z).values()))
-        f = {e: (x + z.get(e, 0)) // 2 for e, x in f.items()}
-        B //= 2
-    return f
-
-
-def split(vertices, f, sink):
-    if all(abs(x) <= 1 for x in f.values()):
-        yield f
-        return
-    z = orientation([e for e in f if f[e] % 2])
-    b = divergence(vertices, f)
-    for sign in [-1, 1]:
-        g = {e: (x + sign * z.get(e, 0)) // 2 for e, x in f.items()}
-        a = divergence(vertices, g)
-        for v in vertices:
-            check(a[v] in (b[v] // 2, (b[v] + 1) // 2))
-            check(a[v] >= 0 if v != sink else a[v] <= 0)
-        yield from split(vertices, g, sink)
-
-
-def unit_paths(vertices, f, sink):
-    incoming, outgoing = defaultdict(list), defaultdict(list)
-    for e, x in sorted(f.items()):
-        if x:
-            u, v = e if x > 0 else e[::-1]
-            incoming[v].append(u)
-            outgoing[u].append(v)
-    follow, starts = {}, []
-    for v in vertices:
-        for x, y in zip(incoming[v], outgoing[v]):
-            follow[x, v] = y
-        for w in outgoing[v][len(incoming[v]):]:
-            starts.append((v, w))
-    used = set()
-    for edge in starts:
-        walk = list(edge)
-        x, y = edge
-        while True:
-            check((x, y) not in used)
-            used.add((x, y))
-            if (x, y) not in follow:
-                break
-            x, y = y, follow[x, y]
-            walk.append(y)
-        check(y == sink)
-        yield walk
-
-
-def route_test(vertices, links, counts, r):
-    """Build a merge tree, compress cuts conservatively and lift local flows."""
-    B = 64
-    M = max(2, sum(max(x, 0) for x in counts.values()))
+def small_tree(vertices, links, B):
+    """Small integer summaries. Keep a lower factor of 3/4 on every cut."""
     cuts = list(subsets(vertices))
 
-    def tree(edges):
+    def build(edges):
         if len(edges) == 1:
             return {edges[0]: B}, None
         k = len(edges) // 2
-        left, right = tree(edges[:k]), tree(edges[k:])
-        old = dict(left[0])
-        old.update(right[0])
-        # Tiny test summaries only. Check the required invariant by enumeration.
-        light = {e: max(1, w - 2) for e, w in old.items()}
+        left, right = build(edges[:k]), build(edges[k:])
+        old = {**left[0], **right[0]}
+        floor = {s: 3 * B * cut(dict.fromkeys(edges, 1), s) // 4 for s in cuts}
+        light = {e: w - 1 for e, w in old.items()}
         for e in sorted(light):
             w = light.pop(e)
-            if any(2 * cut(light, s) < B * cut({x: 1 for x in edges}, s)
-                   or cut(light, s) > cut(old, s) for s in cuts):
+            if any(cut(light, s) < floor[s] for s in cuts):
                 light[e] = w
             else:
-                STAT["lift_omissions"] += 1
-        if any(2 * cut(light, s) < B * cut({x: 1 for x in edges}, s)
-               or cut(light, s) > cut(old, s) for s in cuts):
-            light = old
+                STAT["omitted_links"] += 1
+        check(all(floor[s] <= cut(light, s) <= cut(old, s) for s in cuts))
         return light, (left, right)
 
-    def lift(node, a):
+    return build(sorted(links))
+
+
+def packet_walks(vertices, f, sink):
+    """Use a separate named copy for each unit of integral flow."""
+    incoming, outgoing = defaultdict(list), defaultdict(list)
+    for (u, v), x in sorted(f.items()):
+        if x < 0:
+            u, v = v, u
+        for i in range(abs(x)):
+            outgoing[u].append((u, v, i))
+            incoming[v].append((u, v, i))
+    follow, starts = {}, []
+    for v in sorted(vertices):
+        follow.update(zip(incoming[v], outgoing[v]))
+        starts.extend(outgoing[v][len(incoming[v]):])
+    used = set()
+    for e in starts:
+        walk = [e[0]]
+        while e is not None:
+            check(e not in used and walk[-1] == e[0])
+            used.add(e)
+            walk.append(e[1])
+            e = follow.get(e)
+        check(walk[0] != sink and walk[-1] == sink)
+        yield walk
+
+
+def route_test(vertices, root, counts, r, B):
+    """Check every lifting cut, then follow the resulting packet walks."""
+    M = (8 * (len(vertices) - 1) + 2) // 3
+    cuts = list(subsets(vertices))
+
+    def solve(cap, a, t, extra):
+        lifted = {e: (t + extra) * w // B for e, w in cap.items()}
+        for side in cuts:
+            need = B * abs(sum(a[v] for v in side))
+            check(need <= t * cut(cap, side) <= B * cut(lifted, side))
+        return integral_flow(vertices, lifted, a)
+
+    def lift(node, f, t, extra):
         cap, children = node
+        check(all(B * abs(x) <= t * cap[e] for e, x in f.items()))
         if children is None:
-            return integral_flow(vertices, {e: M * w for e, w in cap.items()}, a)
+            return f
         left, right = children
         both = {**left[0], **right[0]}
-        unionflow = integral_flow(vertices, {e: M * w for e, w in both.items()}, a)
+        a = divergence(vertices, f)
+        unionflow = solve(both, a, t, extra)
         result = {}
         for child in children:
-            d = divergence(vertices, {e: unionflow[e] for e in child[0]})
-            result.update(lift(child, d))
+            sub = {e: unionflow[e] for e in child[0]}
+            result.update(lift(child, sub, t + extra, extra))
         check(divergence(vertices, result) == a)
         return result
 
-    root = tree(sorted(links))
-    a = {v: B * x for v, x in counts.items()}
-    # Use a sufficient capacity also on a summary retaining just half each cut.
-    M *= 2
-    rootflow = integral_flow(vertices, {e: w * M for e, w in root[0].items()}, a)
-    f = lift(root, divergence(vertices, rootflow))
-    # Add one fractional circulation to exercise rounding even on integral lifts.
-    for x, y, z in combinations(sorted(vertices), 3):
-        if {(x, y), (y, z), (x, z)} <= set(f):
-            f[x, y] += 1
-            f[y, z] += 1
-            f[x, z] -= 1
-            break
-    g = rounded(vertices, f, B)
+    # Test the integral-unit construction using the available scale B as
+    # the public multiplier. Also test the exact application multiplier M
+    # with generic floor rounding on this same, independently chosen tree.
+    check(M <= B)
+    h = lift(root, solve(root[0], counts, B, 0), B, 0)
+    check(divergence(vertices, h) == counts and all(abs(x) <= B for x in h.values()))
+    STAT["integral_unit_lifts"] += 1
+    g = lift(root, solve(root[0], counts, M, 2), M + 2, 2)
     check(divergence(vertices, g) == counts)
-    check(max(map(abs, g.values())) <= M)
+    STAT["multiple_copies"] += sum(abs(x) > 1 for x in g.values())
     sent = Counter()
-    total = dict.fromkeys(links, 0)
-    for unit in split(vertices, g, r):
-        for e, x in unit.items():
-            total[e] += x
-        for path in unit_paths(vertices, unit, r):
-            sent[path[0]] += 1
-            STAT["routed_packets"] += 1
-    check(total == g)
+    for walk in packet_walks(vertices, g, r):
+        sent[walk[0]] += 1
+        STAT["routed_packets"] += 1
     check(all(sent[x] == counts[x] for x in vertices if x != r))
     STAT["flow_calls"] += 1
 
 
 def trim(walk):
-    """Exercise the dyadic deletion rule on a block with repeated visits."""
+    """Compare the three-window procedure with direct interval intersection."""
     positions = defaultdict(list)
     for i, v in enumerate(walk):
         positions[v].append(i)
-    selected = {}
-    for group in positions.values():
-        for i, j in combinations(group, 2):
-            scale = (i ^ j).bit_length()
-            key = scale, i >> scale
-            selected[key] = max(selected.get(key, (0, 0, 0)), (j - i, i, j))
     length = len(walk) - 1
-    check(2 * sum(item[0] for item in selected.values())
-          >= length - len(positions) + 1)
-    totals = Counter()
-    for (scale, _), (span, i, j) in selected.items():
-        totals[scale] += span
-    best = max(totals, key=totals.get)
-    intervals = sorted((i, j) for (s, _), (_, i, j) in selected.items() if s == best)
-    cursor = 0
-    marked = []
+    intervals = [(i, j) for group in positions.values()
+                 for i, j in combinations(group, 2)]
+    covered = set()
+    groups = defaultdict(list)
     for i, j in intervals:
-        check(cursor <= i < j and walk[i] == walk[j])
-        marked.extend(walk[cursor:i])
-        cursor = j
-    marked.extend(walk[cursor:])
-    check(len(walk) - len(marked) == totals[best])
-    check((marked[0], marked[-1]) == (walk[0], walk[-1]))
-    STAT["shortened_blocks"] += 1
-    return marked
+        covered.update(range(i, j))
+        h = 1 << ((j - i).bit_length() - 1)
+        groups[h, i // h].append((i, j))
+    check(len(covered) >= length - len(positions) + 1)
+    marked, winners = set(), []
+    for h, b in sorted(groups, key=lambda z: (-z[0], z[1] % 3, z[1])):
+        a = b * h
+        middle = a + h - 1
+        window = [x for x in marked if a <= x < a + 3 * h]
+        left = max((x for x in window if x <= middle), default=-1)
+        right = min((x for x in window if x >= middle), default=length)
+        proposals = []
+        for i, j in groups[h, b]:
+            check(a <= i <= middle < j <= a + 3 * h)
+            eligible = left < i and j <= right
+            check(eligible == marked.isdisjoint(range(i, j)))
+            if eligible:
+                proposals.append((i, j))
+        if proposals:
+            i, j = min(proposals)
+            winners.append((i, j))
+            marked.update(range(i, j))
+    check(5 * len(marked) >= len(covered))
+    check(all(any(max(i, u) < min(j, v) and j - i <= 2 * (v - u)
+                  for u, v in winners) for i, j in intervals))
+    result = [walk[0]]
+    for i in range(length):
+        if i not in marked:
+            check(result[-1] == walk[i])
+            result.append(walk[i + 1])
+    check(result[-1] == walk[-1] and len(result) + len(marked) == len(walk))
+    STAT["walks_checked"] += 1
+    return result
 
 
 def block_lengths(length, n):
@@ -567,27 +531,84 @@ def trail_tests():
 
 
 def delay_test():
-    # Small prime field analogue of Lemma 1. Count all seed completions exactly.
-    p, k = 7, 4
-    reservations = [[(job, (job * edge + edge) % 5) for job in range(6)]
-                    for edge in range(4)]
-    scores = {}
-    for coeff in product(range(p), repeat=k):
-        shifts = [sum(a * pow(i, j, p) for j, a in enumerate(coeff)) % p
-                  for i in range(6)]
-        value = 0
-        for row in reservations:
-            times = Counter(shifts[x] + tick for x, tick in row)
-            value += sum(comb(t, k) for t in times.values() if t >= k)
-        scores[coeff] = value
-    check(0 < sum(scores.values()) < len(scores))
-    for j in range(k):
-        options = [sum(w for seed, w in scores.items() if seed[j] == x)
-                   for x in range(p)]
-        chosen = min(range(p), key=options.__getitem__)
-        scores = {s: w for s, w in scores.items() if s[j] == chosen}
-    check(list(scores.values()) == [0])
-    STAT["delay_seeds"] = p**k
+    """Compare capped distributions to exhaustive enumeration in F_8."""
+    Q, k = 8, 3
+
+    def mul(x, y):
+        z = 0
+        while y:
+            if y & 1:
+                z ^= x
+            y >>= 1
+            x <<= 1
+            if x & Q:
+                x ^= 0b1011
+        return z
+
+    # Each job visits both links twice. The load of either link is eight.
+    rows = [[(0, 2), (0, 2), (1, 3), (1, 3)],
+            [(0, 3), (1, 2), (0, 1), (2, 3)]]
+    bins = [(row, t) for row in rows for t in range(Q + 3)]
+
+    def value(start, delays, row, t):
+        return min(k, sum(t - d in row[start + i] for i, d in enumerate(delays)))
+
+    def hist(start, entries):
+        return [Counter(value(start, v, row, t) for v in entries)
+                for row, t in bins]
+
+    def error(a, b, na, nb):
+        return max(sum(abs(Fraction(x[j], na) - Fraction(y[j], nb))
+                       for j in range(k + 1)) for x, y in zip(a, b))
+
+    levels = [(i, [(z,) for z in range(Q)], Fraction(0)) for i in range(4)]
+    while len(levels) > 1:
+        pairs = list(zip(levels[::2], levels[1::2]))
+        products = [hist(a[0], [x + y for x in a[1] for y in b[1]])
+                    for a, b in pairs]
+        samples = []
+        for slope, shift in product(range(Q), repeat=2):
+            cur = []
+            for a, b in pairs:
+                entries = [x + b[1][mul(slope, z) ^ shift]
+                           for z, x in enumerate(a[1])]
+                cur.append((entries, hist(a[0], entries)))
+            samples.append(cur)
+        for i, target in enumerate(products):
+            for u, counts in enumerate(target):
+                for j in range(k + 1):
+                    vals = [x[i][1][u][j] for x in samples]
+                    check(sum(vals) == Q * counts[j])
+                    check(sum((Q * v - counts[j])**2 for v in vals) <= Q**5)
+                    STAT["moment_checks"] += 1
+
+        # Use the least achievable maximum error for these toy lists.
+        def penalty(cur):
+            return max(error(sample[1], target, Q, Q**2)
+                       for sample, target in zip(cur, products))
+
+        best = min(samples, key=penalty)
+        nxt = []
+        for (a, b), target, (entries, observed) in zip(pairs, products, best):
+            local = error(observed, target, Q, Q**2)
+            size = len(entries[0])
+            exact = hist(a[0], list(product(range(Q), repeat=size)))
+            actual = error(observed, exact, Q, Q**size)
+            check(actual <= local + a[2] + b[2])
+            nxt.append((a[0], entries, actual))
+        levels = nxt
+    loads = [max(value(0, v, row, t) for row, t in bins) for v in levels[0][1]]
+    check(min(loads) < k)
+    check(max(value(0, (0, 0, 1, 1), row, t) for row, t in bins) == k)
+
+
+def repeated_walks():
+    for n in range(2, 7):
+        for v in product(range(3), repeat=n):
+            if v[0] != v[-1] and all(x != y for x, y in zip(v, v[1:])):
+                trim(v)
+    shortened = trim([0, 1, 2] * 11 + [0, 1])
+    check(shortened[0] == 0 and shortened[-1] == 1 and len(shortened) < 35)
 
 
 def graph_tests():
@@ -697,14 +718,128 @@ def signed_test():
         STAT["signed_unreachable_inputs"] += 1
 
 
+def signed_triangles():
+    """Use simple paths and cycles as a direct oracle, without Floyd or merging."""
+    V = range(3)
+    edges = [(u, v) for u in V for v in V if u != v]
+    cycles = [(0, 1, 0), (0, 2, 0), (1, 2, 1), (0, 1, 2, 0), (0, 2, 1, 0)]
+    for assignment in product((INF, -1, 0, 1), repeat=6):
+        w = dict(zip(edges, assignment))
+        if len({und(*e) for e in edges if w[e] != INF}) < 2:
+            continue
+        negative = any(sum(w[e] for e in zip(c, c[1:])) < 0 for c in cycles)
+        pi = dict.fromkeys(V, 0)
+        for _ in V:
+            prev = pi
+            pi = {v: min([prev[v]] + [prev[u] + w[u, v] for u in V if u != v])
+                  for v in V}
+        check((pi != prev) == negative)
+        if negative:
+            STAT["triangles_negative"] += 1
+            continue
+        STAT["triangles_feasible"] += 1
+        enc = {(u, v): 4 * (w[u, v] + pi[u] - pi[v]) + 1
+               for u, v in edges if w[u, v] < INF}
+        check(min(enc.values()) > 0)
+        D = {(u, v): x for u in V for v, x in bf(V, enc, u, 2).items()}
+        for u, v in edges:
+            z = 3 - u - v
+            d, hops = min((w[u, v], 1), (w[u, z] + w[z, v], 2))
+            if d == INF:
+                check(D[u, v] == INF)
+                continue
+            check(divmod(D[u, v], 4) == (d + pi[u] - pi[v], hops))
+            for backward in (False, True):
+                a, b, weight = u, v, 0
+                for _ in range(hops):
+                    check(a != b)
+                    if backward:
+                        x = min(i for i in V if (i, b) in enc
+                                and D[a, i] + enc[i, b] == D[a, b])
+                        weight += w[x, b]
+                        b = x
+                    else:
+                        x = min(i for i in V if (a, i) in enc
+                                and enc[a, i] + D[i, b] == D[a, b])
+                        weight += w[a, x]
+                        a = x
+                check(a == b and weight == d)
+    check(STAT["triangles_negative"] + STAT["triangles_feasible"] == 4050)
+
+
+def barrier_triangle():
+    """A single merge on a triangle, via exact 2-by-2 Laplacian pencils."""
+    # Ground vertex 2. An edge vector d is represented by a weight times dd^T.
+    B, r, m = 11, 48, 3
+    edges = [(1, -1), (1, 0), (0, 1)]
+
+    def quadratic(M, v):
+        x, y = v
+        a, b, c = M
+        return a * x * x + 2 * b * x * y + c * y * y
+
+    def pencil(weights):
+        x, y, z = weights
+        return x + y, -x, x + z
+
+    D = pencil([B] * 3)
+    coeff = [Fraction(0)] * 3
+    upper, lower = Fraction(2 * r), Fraction(-2 * r)
+    delta = 1 + Fraction(4, r)
+
+    def inverse(barrier, sign):
+        a, b, c = pencil([sign * B * (barrier - w) for w in coeff])
+        det = a * c - b * b
+        check(a > 0 and det > 0)
+        return c / det, -b / det, a / det
+
+    def potential(P):
+        return B * sum(quadratic(P, e) for e in edges)
+
+    def score(P, drop, sign, e):
+        a, b, c = P
+        x, y = e
+        v = (a * x + b * y, b * x + c * y)
+        return B * (quadratic(D, v) / drop + sign * quadratic(P, e))
+
+    high = low = Fraction(1, r)
+    for _ in range(2 * r * r):
+        upper += delta
+        lower += 1
+        X = inverse(upper, 1)
+        Y = inverse(lower, -1)
+        du, dl = high - potential(X), potential(Y) - low
+        check(du > 0 and dl > 0)
+        U = [score(X, du, 1, e) for e in edges]
+        L = [score(Y, dl, -1, e) for e in edges]
+        check(sum(L) - sum(U) >= Fraction(1, r))
+        i = next(j for j in range(m) if L[j] - U[j] >= Fraction(1, m * r))
+        j = -((-U[i] * (m * r)) // 1)
+        check(1 <= j <= 2 * m * r and U[i] <= Fraction(j, m * r) <= L[i])
+        coeff[i] += Fraction(m * r, j)
+        high = potential(inverse(upper, 1))
+        low = potential(inverse(lower, -1))
+        check(max(high, low) <= Fraction(1, r))
+        STAT["barrier_steps"] += 1
+    final = pencil([B * w / upper for w in coeff])
+    rounded = pencil([(B * w) // upper for w in coeff])
+    for v in ((1, 0), (0, 1), (1, 1)):
+        original = quadratic(D, v)
+        check(7 * original <= 8 * quadratic(final, v) <= 8 * original)
+        check(3 * original <= 4 * quadratic(rounded, v) <= 4 * original)
+
+
 def main():
     graph_tests()
     signed_test()
+    signed_triangles()
+    barrier_triangle()
     trail_tests()
+    repeated_walks()
     delay_test()
     filter_stress()
-    for name in ("odd_roundings", "pruned_arcs", "omitted_links", "lift_omissions",
-                 "routed_packets", "shortened_blocks", "filter_states"):
+    for name in ("multiple_copies", "pruned_arcs", "omitted_links", "moment_checks",
+                 "routed_packets", "walks_checked", "filter_states", "integral_unit_lifts"):
         check(STAT[name] > 0, "missing coverage " + name)
     check(STAT["max_sends"] >= 2)
     print("PASS  deterministic finite checks")
