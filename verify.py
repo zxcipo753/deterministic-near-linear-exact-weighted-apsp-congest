@@ -52,39 +52,57 @@ def components(vertices, links):
         yield frozenset(part)
 
 
-def floyd(vertices, arcs):
-    dist = {(i, j): (0 if i == j else arcs.get((i, j), INF))
+ZERO = (0, 0)
+TOP = (INF, INF)
+
+
+def labels(arcs):
+    return {e: (weight, 1) for e, weight in arcs.items()}
+
+
+def plus(x, y):
+    if x == TOP or y == TOP:
+        return TOP
+    return x[0] + y[0], x[1] + y[1]
+
+
+def floyd(vertices, arcs, scalar=False):
+    zero, top = (0, INF) if scalar else (ZERO, TOP)
+    dist = {(i, j): (zero if i == j else arcs.get((i, j), top))
             for i in vertices for j in vertices}
     for k in sorted(vertices):
         for i in vertices:
-            if dist[i, k] < INF:
-                for j in vertices:
-                    if dist[k, j] == INF:
-                        continue
-                    dist[i, j] = min(dist[i, j], dist[i, k] + dist[k, j])
+            if dist[i, k] == top:
+                continue
+            for j in vertices:
+                if dist[k, j] == top:
+                    continue
+                a, b = dist[i, k], dist[k, j]
+                dist[i, j] = min(dist[i, j], a + b if scalar else plus(a, b))
     return dist
 
 
-def bf(vertices, arcs, s, hops):
-    row = {v: 0 if v == s else INF for v in vertices}
+def bf(vertices, arcs, s, hops, scalar=False):
+    zero, top = (0, INF) if scalar else (ZERO, TOP)
+    row = {v: zero if v == s else top for v in vertices}
     for _ in range(hops):
         old = dict(row)
         for (u, v), w in arcs.items():
-            if old[u] == INF:
-                continue
-            row[v] = min(row[v], old[u] + w)
+            if old[u] != top:
+                value = old[u] + w if scalar else plus(old[u], w)
+                row[v] = min(row[v], value)
     return row
 
 
 def canonical_path(s, t, arcs, dist):
-    if dist[s, t] == INF:
+    if dist[s, t] == TOP:
         return ()
     result = [s]
     while result[-1] != t:
         u = result[-1]
         v = min(y for (x, y), w in arcs.items()
-                if x == u and dist[y, t] != INF and w + dist[y, t] == dist[u, t])
-        check(v not in result)
+                if x == u and dist[y, t] != TOP and plus(w, dist[y, t]) == dist[u, t])
+        check(v not in result and dist[v, t][1] + 1 == dist[u, t][1])
         result.append(v)
     return tuple(result)
 
@@ -128,14 +146,13 @@ def subset_hitting(items, sets, size):
     return None
 
 
-def filter_jobs(vertices, arcs, queries, centers, M, D):
+def filter_jobs(vertices, arcs, queries, centers, M, D, ratio=2):
     """Simulate synchronous jobs. Small thresholds force multiple filter levels."""
     vertices = sorted(vertices)
     outgoing = defaultdict(list)
     for u, v in sorted(arcs):
         outgoing[u].append(v)
-    score = {(a, v, b): (INF if M[a][b] == INF or D[b, v] == INF
-                         else M[a][b] + D[b, v])
+    score = {(a, v, b): plus(M[a][b], D[b, v])
              for a in queries for v in vertices for b in centers}
     levels = [set(centers)]
     bounds = []
@@ -150,17 +167,17 @@ def filter_jobs(vertices, arcs, queries, centers, M, D):
                     for v in vertices:
                         order = sorted(items, key=lambda b: (score[a, v, b], b))
                         lists.append(set(order[:k]))
-            nxt = subset_hitting(items, lists, m // 2)
+            nxt = subset_hitting(items, lists, m // ratio)
             if nxt is not None:
                 bounds.append(k)
                 levels.append(nxt)
                 break
-    held = {(a, v): INF for a in queries for v in vertices}
+    held = {(a, v): TOP for a in queries for v in vertices}
     for j in reversed(range(len(bounds))):
         cur = levels[j]
         for a in sorted(queries):
             sends = Counter()
-            inbox = {b: [b] for b in cur if M[a][b] < INF}
+            inbox = {b: [b] for b in cur if M[a][b] < TOP}
             for _ in range(len(vertices) + 1):
                 nxt = defaultdict(list)
                 for v, options in inbox.items():
@@ -191,7 +208,7 @@ def planned_apsp(vertices, arcs, fine):
     groups = [set(vertices)]
     for j in range(1, L + 1):
         h = 1 << j
-        lists = [set(path[:h]) for path in paths if len(path) > h]
+        lists = [set(path[:h]) for path in paths if len(path) > h + 1]
         for size in range(p + 1):
             chosen = subset_hitting(vertices, lists, size)
             if chosen is not None:
@@ -201,8 +218,8 @@ def planned_apsp(vertices, arcs, fine):
     answers = {}
     for i in reversed(range(L + 1)):
         A, B = groups[i], groups[i + 1]
-        m = {a: bf(vertices, arcs, a, 2 << i) for a in A}
-        y = filter_jobs(vertices, arcs, A, B, m, answers)
+        m = {a: bf(vertices, arcs, a, min(p, 2 << i)) for a in A}
+        y = filter_jobs(vertices, arcs, A, B, m, answers, 2 << (i // 2))
         for a in A:
             for v in vertices:
                 answers[a, v] = min(m[a][v], y[a, v])
@@ -215,7 +232,7 @@ def planned_apsp(vertices, arcs, fine):
 def recurse(vertices, links, arcs, salt, fine=False):
     if len(vertices) == 1:
         v = min(vertices)
-        return {(v, v): 0}
+        return {(v, v): ZERO}
     # The detailed examples use stored summaries with integer numerators.
     B = 64 if fine else 4
     if fine:
@@ -224,7 +241,7 @@ def recurse(vertices, links, arcs, salt, fine=False):
     else:
         cap = {e: 2 + (salt + 2 * e[0] + e[1]) % 3 for e in links}
     r, pieces = partition(vertices, cap)
-    child = {(i, j): (0 if i == j else INF) for i in vertices for j in vertices}
+    child = {(i, j): (ZERO if i == j else TOP) for i in vertices for j in vertices}
     blocks = {r: frozenset([r])}
     portals = {}
     records = {v: set() for v in vertices}
@@ -245,15 +262,15 @@ def recurse(vertices, links, arcs, salt, fine=False):
         inside = induced(arcs, C)
         for v in C:
             for b in portals[C] - {v}:
-                if child[v, b] != INF:
+                if child[v, b] != TOP:
                     z = min(u for (x, u), w in inside.items()
-                            if x == v and child[u, b] != INF
-                            and child[v, b] == w + child[u, b])
+                            if x == v and child[u, b] != TOP
+                            and child[v, b] == plus(w, child[u, b]))
                     records[v].add((v, z))
-                if child[b, v] != INF:
+                if child[b, v] != TOP:
                     z = min(u for (u, x), w in inside.items()
-                            if x == v and child[b, u] != INF
-                            and child[b, v] == child[b, u] + w)
+                            if x == v and child[b, u] != TOP
+                            and child[b, v] == plus(child[b, u], w))
                     records[v].add((z, v))
     for s in subsets(vertices - {r}):
         for C, x in pieces:
@@ -331,6 +348,84 @@ def integral_flow(vertices, cap, a):
     check(divergence(vertices, f) == a)
     check(all(abs(f[e]) <= cap[e] for e in cap))
     return f
+
+
+def forest_tests():
+    """Check forest ownership, terminal accounting and simultaneous tour traffic."""
+    for p in (2, 11, 64, 97, 128):
+        s = (2 * p - 1).bit_length()
+        V = set(range(p))
+        for case in ("complete", "bridge", "disconnected", "path"):
+            edges = {e for e in combinations(range(p), 2)
+                     if case == "complete" or
+                     (case in ("bridge", "disconnected") and
+                      (e[0] < p // 2) == (e[1] < p // 2)) or
+                     (case in ("bridge", "path") and e[1] == e[0] + 1)}
+            rest = set(edges)
+            forest_edges = set()
+            owners, slots, buckets = {}, Counter(), defaultdict(set)
+            for i in range(s):
+                for j in range(i, s):
+                    pending = set(V)
+                    adj, children = defaultdict(set), defaultdict(list)
+                    for a, b in rest:
+                        adj[a].add(b)
+                        adj[b].add(a)
+                    total = 0
+                    while pending:
+                        root = min(pending)
+                        pending.remove(root)
+                        todo = deque([root])
+                        while todo:
+                            a = todo.popleft()
+                            for b in sorted(adj[a] & pending):
+                                pending.remove(b)
+                                children[a].append(b)
+                                todo.append(b)
+                                edge = und(a, b)
+                                check(edge not in forest_edges and edge in rest)
+                                forest_edges.add(edge)
+                                rest.remove(edge)
+
+                        tour = []
+
+                        def visit(a):
+                            owners[i, j, a] = root
+                            tour.append(a)
+                            for b in children[a]:
+                                visit(b)
+                                tour.append(a)
+
+                        def merge(l, r, depth):
+                            check(depth <= s)
+                            if r - l <= 1:
+                                return
+                            mid = (l + r) // 2
+                            for x in range(l, mid):
+                                slots[depth, und(tour[x], tour[x + 1])] += 1
+                            merge(l, mid, depth + 1)
+                            merge(mid, r, depth + 1)
+
+                        visit(root)
+                        check(len(tour) == 2 * len(set(tour)) - 1)
+                        merge(0, len(tour), 0)
+                        total += sum(a % s in (i, j) for a in set(tour))
+                    check(total <= 2 * ((p + s - 1) // s))
+            check(max(slots.values(), default=0) <= 2)
+            check(edges == rest | forest_edges and not rest & forest_edges)
+            for a, b in rest:
+                check(all(owners[i, j, a] == owners[i, j, b]
+                          for i in range(s) for j in range(i, s)))
+                i, j = und(a % s, b % s)
+                buckets[i, j, owners[i, j, a]].add((a, b))
+            check(sum(map(len, buckets.values())) == len(rest))
+            if case == "bridge" and p >= 97:
+                check(len({key[2] for key in buckets}) >= 2)
+            if case == "complete" and p >= 97:
+                check(len(buckets) == s * (s + 1) // 2)
+            STAT["residual_edges"] += len(rest)
+            STAT["forest_inputs"] += 1
+    check(STAT["residual_edges"] > 0)
 
 
 def small_tree(vertices, links, B):
@@ -429,76 +524,110 @@ def route_test(vertices, root, counts, r, B):
 
 
 def trim(walk):
-    """Compare the three-window procedure with direct interval intersection."""
-    positions = defaultdict(list)
-    for i, v in enumerate(walk):
-        positions[v].append(i)
-    length = len(walk) - 1
-    intervals = [(i, j) for group in positions.values()
-                 for i, j in combinations(group, 2)]
-    covered = set()
-    groups = defaultdict(list)
-    for i, j in intervals:
-        covered.update(range(i, j))
-        h = 1 << ((j - i).bit_length() - 1)
-        groups[h, i // h].append((i, j))
-    check(len(covered) >= length - len(positions) + 1)
-    marked, winners = set(), []
-    for h, b in sorted(groups, key=lambda z: (-z[0], z[1] % 3, z[1])):
-        a = b * h
-        middle = a + h - 1
-        window = [x for x in marked if a <= x < a + 3 * h]
-        left = max((x for x in window if x <= middle), default=-1)
-        right = min((x for x in window if x >= middle), default=length)
-        proposals = []
-        for i, j in groups[h, b]:
-            check(a <= i <= middle < j <= a + 3 * h)
-            eligible = left < i and j <= right
-            check(eligible == marked.isdisjoint(range(i, j)))
-            if eligible:
-                proposals.append((i, j))
-        if proposals:
-            i, j = min(proposals)
-            winners.append((i, j))
-            marked.update(range(i, j))
-    check(5 * len(marked) >= len(covered))
-    check(all(any(max(i, u) < min(j, v) and j - i <= 2 * (v - u)
-                  for u, v in winners) for i, j in intervals))
+    """Compare the frontier scan and both marking sweeps with all repeats."""
+    L = len(walk) - 1
+    last = {v: i for i, v in enumerate(walk)}
+    records = []
+    totals = [0, 0]
+    far = start = frontier = 0
+    for i, v in enumerate(walk[:-1]):
+        if last[v] > far:
+            start, far = i, last[v]
+        if i != frontier:
+            continue
+        if far <= i:
+            frontier = i + 1
+            continue
+        check(start <= i < far and walk[start] == walk[far])
+        totals[len(records) % 2] += far - start
+        records.append((start, i, far))
+        frontier = far
+    check(frontier == L)
+    covered = {x for i, j in combinations(range(L + 1), 2)
+               if walk[i] == walk[j] for x in range(i, j)}
+    check(len(covered) >= L - len(last) + 1)
+    check(covered == {x for a, _, b in records for x in range(a, b)})
+    for parity in range(2):
+        part = records[parity::2]
+        check(all(b <= c for (_, _, b), (c, _, _) in zip(part, part[1:])))
+    parity = int(totals[1] > totals[0])
+    winners = {i: (a, b) for a, i, b in records[parity::2]}
+    marked = set()
+    left = L
+    for i in reversed(range(L)):
+        if i in winners:
+            left = winners[i][0]
+        if i > left:
+            marked.add(i - 1)
+    right = 0
+    for i in range(L):
+        if i in winners:
+            right = winners[i][1]
+        if i < right:
+            marked.add(i)
+    check(marked == {x for a, b in winners.values() for x in range(a, b)})
+    check(len(marked) == max(totals) and 2 * len(marked) >= len(covered))
     result = [walk[0]]
-    for i in range(length):
+    for i, v in enumerate(walk[1:]):
         if i not in marked:
             check(result[-1] == walk[i])
-            result.append(walk[i + 1])
+            result.append(v)
     check(result[-1] == walk[-1] and len(result) + len(marked) == len(walk))
     STAT["walks_checked"] += 1
     return result
 
 
-def block_lengths(length, n):
-    """Coarsen a path by maximal matchings on consecutive small blocks."""
-    sizes = [1] * length
-    while True:
-        pairs = [i for i in range(len(sizes) - 1)
-                 if max(sizes[i:i + 2]) < 4 * n]
-        if not pairs:
-            break
-        # Matching order is immaterial to the bound. Vary it with the pass.
-        matched = set()
-        for i in sorted(pairs, key=lambda j: (17 * j + len(sizes)) % 43):
-            if i - 1 not in matched and i + 1 not in matched:
+def reduce_component(walk, n, circuit):
+    """Keep blocks across iterations. Substitute a maximal matching on small blocks."""
+    check((walk[0] == walk[-1]) == circuit)
+    blocks = [list(walk[i:i + 2]) for i in range(len(walk) - 1)]
+
+    def potential():
+        return sum(n + len(block) - 1 for block in blocks)
+
+    while len(blocks) > 1:
+        before = potential()
+        b = len(blocks)
+        small = [len(block) - 1 < 4 * n for block in blocks]
+        candidates = [i for i in range(b if circuit else b - 1)
+                      if small[i] and small[(i + 1) % b]]
+        matched, used = set(), set()
+        for i in sorted(candidates, key=lambda j: (17 * j + b) % 43):
+            j = (i + 1) % b
+            if i not in used and j not in used:
+                used.update((i, j))
                 matched.add(i)
-        check(len(pairs) <= 3 * len(matched))
-        sizes = [x + sizes[i + 1] if i in matched else x
-                 for i, x in enumerate(sizes) if i - 1 not in matched]
-        check(max(sizes) < 8 * n and sum(sizes) == length)
+        check(len(candidates) <= 8 * len(matched))
+        new = []
+        for i, block in enumerate(blocks):
+            if i in matched:
+                tail = blocks[(i + 1) % b]
+                check(block[-1] == tail[0])
+                block = block + tail[1:]
+            elif i in used:
+                continue
+            elif not small[i]:
+                old = len(block) - 1
+                block = trim(block)
+                check(8 * (len(block) - 1) <= 5 * old)
+            if len(block) > 1:
+                new.append(block)
+        blocks = new
+        check(all(1 <= len(x) - 1 < 8 * n for x in blocks))
+        check(all(x[-1] == y[0] for x, y in zip(blocks, blocks[1:])))
+        if circuit:
+            check(not blocks or blocks[-1][-1] == blocks[0][0])
+        else:
+            check(blocks[0][0] == walk[0] and blocks[-1][-1] == walk[-1])
+        check(16 * (before - potential()) >= n * b)
+        check(144 * potential() <= 143 * before)
         STAT["block_matchings"] += 1
-    check(len(sizes) == 1 or 3 * sum(x for x in sizes if x >= 4 * n) >= length)
-    return sizes
+    return [] if circuit else blocks[0]
 
 
 def trail_tests():
     for n in [35, 65, 97]:
-        # Hierholzer's construction followed by removal of the closing edge.
+        # Test both an Euler tour and the open walk obtained by cutting it.
         adj = [set(range(n)) - {v} for v in range(n)]
         stack, tour = [0], []
         while stack:
@@ -511,23 +640,49 @@ def trail_tests():
                 adj[v].remove(u)
                 stack.append(v)
         check(len(tour) == comb(n, 2) + 1)
+        check(reduce_component(tour, n, True) == [])
         old = tour[:-1]
-        edge_set = set(zip(old, old[1:]))
-        check(len(edge_set) == len(old) - 1)
-        while len(old) - 1 >= 8 * n:
-            new = [old[0]]
-            start = 0
-            for length in block_lengths(len(old) - 1, n):
-                block = old[start:start + length + 1]
-                start += length
-                if len(block) - 1 >= 4 * n:
-                    block = trim(block)
-                new.extend(block[1:])
-            check(len(new) < len(old))
-            check(set(zip(new, new[1:])) <= edge_set)
-            check(len(set(zip(new, new[1:]))) == len(new) - 1)
-            check((new[0], new[-1]) == (tour[0], tour[-2]))
-            old = new
+        edges = set(zip(old, old[1:]))
+        check(len(edges) == len(old) - 1)
+        new = reduce_component(old, n, False)
+        check(len(new) <= 8 * n and set(zip(new, new[1:])) <= edges)
+        check(len(set(zip(new, new[1:]))) == len(new) - 1)
+        check((new[0], new[-1]) == (tour[0], tour[-2]))
+    for n in (3, 7, 16):
+        walk = list(range(n)) * (2 * n) + [0]
+        reduce_component(walk, n, True)
+        reduce_component(walk[:-1], n, False)
+
+
+def plan_parameters():
+    """Check rounding and the factorial tail estimate with integer arithmetic."""
+    sizes = set(range(2, 150))
+    sizes.update((1 << b) + offset for b in range(8, 42) for offset in (-1, 0, 1))
+    for p in sorted(sizes):
+        s = (2 * p - 1).bit_length()
+        K = 12 * s
+        i = 0
+        while True:
+            h = min(p, K << i)
+            count = p if i == 0 else (p + (1 << (i - 1)) - 1) >> (i - 1)
+            check(count * (1 << i) <= 4 * p and count * h <= 4 * K * p)
+            r, q = 2 << (i // 2), (128 * K + i) // (i + 1)
+            k = r * K
+            check((3 * count * k)**4 * (1 << (i + 1)) <= (p * q)**4)
+            # Count all phases, levels and both directions for one delay vector.
+            check(2 * s * (3 * s) * p * (2 * p + 1) < 1 << (32 * K))
+            m, depth = p, 0
+            while m:
+                depth += 1
+                if m < k:
+                    break
+                check(2 * r * (m // r) >= m)
+                m //= r
+            check((i + 1) * depth <= 3 * s)
+            STAT["plan_parameters"] += 1
+            if h == p:
+                break
+            i += 1
 
 
 def delay_test():
@@ -603,9 +758,9 @@ def delay_test():
 
 
 def repeated_walks():
-    for n in range(2, 7):
+    for n in range(2, 10):
         for v in product(range(3), repeat=n):
-            if v[0] != v[-1] and all(x != y for x, y in zip(v, v[1:])):
+            if all(x != y for x, y in zip(v, v[1:])):
                 trim(v)
     shortened = trim([0, 1, 2] * 11 + [0, 1])
     check(shortened[0] == 0 and shortened[-1] == 1 and len(shortened) < 35)
@@ -633,11 +788,12 @@ def graph_tests():
                             w[u, v] = (3 * v + bits + j) % 6
                         if (bits + j) % 3 != 1:
                             w[v, u] = (5 * u + bits + j) % 6
-                ell = {e: (n + 1) * weight + 1 for e, weight in w.items()}
-                ans = recurse(vertices, links, ell, bits + mode,
+                ans = recurse(vertices, links, labels(w), bits + mode,
                               fine=(mode == 1 and (bits % 43 == 0 or n < 4)))
-                decoded = {e: d // (n + 1) if d < INF else INF for e, d in ans.items()}
-                check(decoded == floyd(vertices, w))
+                enc = {e: (n + 1) * weight + 1 for e, weight in w.items()}
+                ref = floyd(vertices, enc, scalar=True)
+                check(all(ans[e] == (TOP if d == INF else divmod(d, n + 1))
+                          for e, d in ref.items()))
                 STAT["weighted_inputs"] += 1
     check(STAT["connected_graphs"] == 1 + 4 + 38 + 728)
 
@@ -651,6 +807,7 @@ def graph_tests():
             arcs = {(u, v): 1 + (n + 1) * ((u * 17 + v * 101) % 23)**5
                     for u in vertices for v in vertices if und(u, v) in links
                     and (mode != 2 or v > u)}
+            arcs = labels(arcs)
             recurse(vertices, links, arcs, mode, True)
             planned_apsp(vertices, arcs, True)
             STAT["weighted_inputs"] += 1
@@ -660,19 +817,21 @@ def filter_stress():
     vertices = set(range(14))
     arcs = {(i, i + 1): 1 for i in range(13)}
     arcs.update({(i, i - 1): 2 for i in range(1, 14)})
+    arcs = labels(arcs)
     ref = floyd(vertices, arcs)
     planned_apsp(vertices, arcs, True)
     for k in range(6):
-        M = {a: {b: (b * 19 + k * b * a + 3 * a) % 31 for b in vertices}
+        M = {a: {b: ((b * 19 + k * b * a + 3 * a) % 31, 1) for b in vertices}
              for a in range(5)}
-        filter_jobs(vertices, arcs, set(M), vertices, M, ref)
+        for ratio in (2, 4, 8):
+            filter_jobs(vertices, arcs, set(M), vertices, M, ref, ratio)
 
 
 def check_signed(V, links, raw, salt, known=None):
-    """Check raw distances, the potential, positive encoding and signed decoding."""
+    """Compare pair-valued recursion to scalar reweighting and decoding."""
     n = len(V)
-    expected = floyd(V, raw)
-    rows = {(s, v): w for s in V for v, w in bf(V, raw, s, n - 1).items()}
+    expected = floyd(V, raw, scalar=True)
+    rows = {(s, v): w for s in V for v, w in bf(V, raw, s, n - 1, scalar=True).items()}
     check(rows == expected)
     if known is not None:
         check(expected == known)
@@ -685,10 +844,15 @@ def check_signed(V, links, raw, salt, known=None):
     ell = {(u, v): 1 + (n + 1) * (w + p[u] - p[v])
            for (u, v), w in raw.items()}
     check(min(ell.values()) > 0)
-    result = recurse(V, links, ell, salt, True)
-    got = {(u, v): (INF if x == INF else x // (n + 1) - p[u] + p[v])
-           for (u, v), x in result.items()}
-    check(got == expected)
+    encoded = floyd(V, ell, scalar=True)
+    result = recurse(V, links, labels(raw), salt, True)
+    for (u, v), x in encoded.items():
+        if x == INF:
+            check(result[u, v] == TOP and expected[u, v] == INF)
+        else:
+            weight, hops = divmod(x, n + 1)
+            check(result[u, v] == (weight - p[u] + p[v], hops))
+            check(result[u, v][0] == expected[u, v])
     STAT["signed_inputs"] += 1
 
 
@@ -741,36 +905,39 @@ def signed_triangles():
         enc = {(u, v): 4 * (w[u, v] + pi[u] - pi[v]) + 1
                for u, v in edges if w[u, v] < INF}
         check(min(enc.values()) > 0)
-        D = {(u, v): x for u in V for v, x in bf(V, enc, u, 2).items()}
+        D = {(u, v): x for u in V for v, x in bf(V, enc, u, 2, scalar=True).items()}
+        arcs = labels({e: w[e] for e in enc})
+        pairs = {(u, v): x for u in V for v, x in bf(V, arcs, u, 2).items()}
         for u, v in edges:
             z = 3 - u - v
             d, hops = min((w[u, v], 1), (w[u, z] + w[z, v], 2))
             if d == INF:
-                check(D[u, v] == INF)
+                check(D[u, v] == INF and pairs[u, v] == TOP)
                 continue
             check(divmod(D[u, v], 4) == (d + pi[u] - pi[v], hops))
+            check(pairs[u, v] == (d, hops))
             for backward in (False, True):
                 a, b, weight = u, v, 0
                 for _ in range(hops):
                     check(a != b)
                     if backward:
                         x = min(i for i in V if (i, b) in enc
-                                and D[a, i] + enc[i, b] == D[a, b])
+                                and plus(pairs[a, i], arcs[i, b]) == pairs[a, b])
                         weight += w[x, b]
                         b = x
                     else:
                         x = min(i for i in V if (a, i) in enc
-                                and enc[a, i] + D[i, b] == D[a, b])
+                                and plus(arcs[a, i], pairs[i, b]) == pairs[a, b])
                         weight += w[a, x]
                         a = x
                 check(a == b and weight == d)
     check(STAT["triangles_negative"] + STAT["triangles_feasible"] == 4050)
 
 
-def barrier_triangle():
-    """A single merge on a triangle, via exact 2-by-2 Laplacian pencils."""
+def barrier_triangle(B):
+    """One final compression for z = 4, via exact 2-by-2 Laplacian pencils."""
     # Ground vertex 2. An edge vector d is represented by a weight times dd^T.
-    B, r, m = 11, 48, 3
+    r, m = 96, 3
     edges = [(1, -1), (1, 0), (0, 1)]
 
     def quadratic(M, v):
@@ -822,23 +989,89 @@ def barrier_triangle():
         check(max(high, low) <= Fraction(1, r))
         STAT["barrier_steps"] += 1
     final = pencil([B * w / upper for w in coeff])
-    rounded = pencil([(B * w) // upper for w in coeff])
+    weights = [(B * w) // upper for w in coeff]
+    rounded = pencil(weights)
     for v in ((1, 0), (0, 1), (1, 1)):
         original = quadratic(D, v)
-        check(7 * original <= 8 * quadratic(final, v) <= 8 * original)
-        check(3 * original <= 4 * quadratic(rounded, v) <= 4 * original)
+        check(15 * original <= 16 * quadratic(final, v) <= 16 * original)
+        check(7 * original <= 8 * quadratic(rounded, v) <= 8 * original)
+    return weights
+
+
+def forest_lift():
+    """Exercise a public summary and its integer lift with tight sink demand."""
+    p = 128
+    V = set(range(p))
+    s = (2 * p - 1).bit_length()
+    k = s * (s + 1) // 2
+    x, y, z = 40, 48, 56
+    check(k < x and x % s == y % s == z % s)
+    B = (8 * (p - 1) + 2) // 3
+    check(B >= 24 * (s + 1))
+    # Every remaining hub is adjacent to all higher IDs. Minimum-ID BFS
+    # removes the corresponding star, leaving isolated older hubs.
+    triangle = [(x, y), (x, z), (y, z)]
+    rest = {(i, j) for i in range(k) for j in range(i + 1, p)} | set(triangle)
+    fixed = {}
+    for i in range(k):
+        star = {(i, j) for j in range(i + 1, p)}
+        check(star <= rest and all(a >= i for a, _ in rest))
+        rest -= star
+        fixed.update(dict.fromkeys(star, B))
+    check(rest == set(triangle))
+    # Keep the three edges exactly in the binary merges. At the tree
+    # root perform the extra compression. Use common units B = M.
+    final = dict(zip(triangle, barrier_triangle(B)))
+    root = {**fixed, **final}
+    # Up to permutations of the hubs and of the ordinary leaves, a cut
+    # is specified by two counts and a subset of the three special leaves.
+    # Test the cut inequality underlying the small-cut refinement at z = 4.
+    leaves = p - k
+    for side in subsets({x, y, z}):
+        residual = len(side) * (3 - len(side))
+        units = cut(final, side)
+        for hubs in range(k + 1):
+            for ordinary in range(leaves - 3 + 1):
+                inside = ordinary + len(side)
+                f = (hubs * (k - hubs) + hubs * (leaves - inside)
+                     + (k - hubs) * inside)
+                actual = f + residual
+                approx = B * f + units
+                check(not residual or f >= k)
+                check(0 <= 3 * (B * actual - approx) <= max(0, approx - B * k))
+                if actual <= k:
+                    check(approx == B * actual)
+                STAT["forest_cut_classes"] += 1
+    retained = final[x, y] + min(final[x, z], final[y, z])
+    check(0 < retained <= 2 * B)
+    demand = dict.fromkeys(V, 0)
+    demand[x] = k * B + retained
+    demand[y] = -demand[x]
+    flow = integral_flow(V, root, demand)
+    on_data = {e: flow[e] for e in final}
+    div = divergence(V, on_data)
+    check(div[x] == retained and div[y] == -retained)
+    # Lift the restricted divergence to the three original edges.
+    restored = integral_flow(V, dict.fromkeys(triangle, B), div)
+    physical = {**{e: flow[e] for e in fixed}, **restored}
+    check(divergence(V, physical) == demand)
+    check(all(abs(v) <= B for v in physical.values()))
+    check(all(flow[i, x] == -B and flow[i, y] == B for i in range(k)))
+    STAT["lifted_triangle_units"] += retained
 
 
 def main():
+    forest_tests()
     graph_tests()
     signed_test()
     signed_triangles()
-    barrier_triangle()
+    forest_lift()
     trail_tests()
     repeated_walks()
     delay_test()
+    plan_parameters()
     filter_stress()
-    for name in ("multiple_copies", "pruned_arcs", "omitted_links", "moment_checks",
+    for name in ("lifted_triangle_units", "multiple_copies", "pruned_arcs", "omitted_links", "moment_checks",
                  "routed_packets", "walks_checked", "filter_states", "integral_unit_lifts"):
         check(STAT[name] > 0, "missing coverage " + name)
     check(STAT["max_sends"] >= 2)

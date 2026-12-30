@@ -3,7 +3,7 @@
   "upload_type": "publication",
   "publication_type": "preprint",
   "publication_date": "2026-12-29",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -14,7 +14,7 @@
       "orcid": "0009-0008-3096-1669"
     }
   ],
-  "description": "A uniform deterministic algorithm computes exact weighted all-pairs shortest paths in O(n log^3(2n)) rounds of synchronous bidirectional CONGEST, with polynomial local bit complexity. The physical graph is simple and connected. Input arcs may be directed and have integer weights of magnitude at most n^b for fixed b, with no negative cycle. Every vertex obtains both distance tables, next hops and predecessors. At a recursive merge, each vertex reports at most (2 + ε) times the size of each cut separating it from the coordinator in distinct arcs, for any fixed ε > 0. Integer flows deliver the records over physical links. A deterministic choice of start times handles walks with repeated links and a coordinator plans the adaptive broadcasts on the selected graph.",
+  "description": "A uniform deterministic algorithm computes exact weighted all-pairs shortest paths in O(n log²(2n)) rounds of synchronous bidirectional CONGEST, with polynomial local bit complexity and no advice. Each link of the simple connected network supports one or both directed arcs. Signed integer weights are polynomially bounded and there is no negative cycle. Each vertex learns distances in both directions, next hops and predecessors for minimum-hop shortest paths. At a recursive merge, edge-disjoint forests carry cut summaries for pairs of vertex groups in parallel. Integer flows lifted through these summaries deliver the arcs selected by the vertices. For each reporter the number of distinct arcs is at most (2 + ε) times the size of any cut separating it from the coordinator, for fixed ε > 0, with factor two on small cuts. A single scan selects closed subwalks for deletion. Varying the filter sizes with the number of active sources reduces the cost of the remaining broadcasts. Together these changes reduce the round bound from O(n log³(2n)) to O(n log²(2n)).",
   "language": "eng",
   "keywords": [
     "CONGEST",
